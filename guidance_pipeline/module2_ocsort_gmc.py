@@ -384,6 +384,44 @@ class OCSORTTracker:
                     matched_tracks.add(int(r))
                     matched_dets.add(int(c))
 
+            # Secondary re-association for small targets / post-occlusion drift where IoU is 0
+            unmatched_trks = [i for i in range(len(self.tracks)) if i not in matched_tracks]
+            unmatched_dets = [j for j in range(len(boxes_xywh)) if j not in matched_dets]
+            if unmatched_trks and unmatched_dets:
+                sub_tracks = [self.tracks[i] for i in unmatched_trks]
+                sub_dets = boxes_xywh[unmatched_dets]
+                dist_cost = np.full((len(sub_tracks), len(sub_dets)), 1e6, dtype=np.float64)
+                for ii, trk in enumerate(sub_tracks):
+                    t_box = trk.get_xywh()
+                    gate_px = max(35.0, 3.0 * max(t_box[2], t_box[3]))
+                    v_obs = trk.get_ocm_direction()
+                    last_uv = trk.observations[trk.last_obs_frame][:2]
+                    for jj, d_box in enumerate(sub_dets):
+                        dist_px = float(np.linalg.norm(t_box[:2] - d_box[:2]))
+                        size_ratio = max(d_box[2], 1.0) / max(t_box[2], 1.0)
+                        if dist_px <= gate_px and 0.4 <= size_ratio <= 2.5:
+                            ocm_pen = 0.0
+                            if v_obs is not None:
+                                v_cand = d_box[:2] - last_uv
+                                n_c = float(np.linalg.norm(v_cand))
+                                if n_c > 1e-5:
+                                    cos_s = float(np.clip(np.dot(v_obs, v_cand / n_c), -1.0, 1.0))
+                                    ocm_pen = float(np.arccos(cos_s) / np.pi)
+                            dist_cost[ii, jj] = (dist_px / gate_px) + self.lambda_ocm * ocm_pen
+                r2, c2 = hungarian_linear_sum_assignment(dist_cost)
+                for ii, jj in zip(r2, c2):
+                    if dist_cost[ii, jj] < 1e5:
+                        orig_r = unmatched_trks[int(ii)]
+                        orig_c = unmatched_dets[int(jj)]
+                        self.tracks[orig_r].update_with_oru(
+                            self.frame_count,
+                            boxes_xywh[orig_c],
+                            score=float(scores[orig_c]),
+                            class_id=int(class_ids[orig_c]),
+                        )
+                        matched_tracks.add(orig_r)
+                        matched_dets.add(orig_c)
+
         for j in range(len(boxes_xywh)):
             if j not in matched_dets:
                 new_trk = KalmanOCSORTTrack(

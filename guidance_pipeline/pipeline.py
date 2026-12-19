@@ -232,7 +232,7 @@ class AutonomousGuidancePipeline:
                 )
 
         if float(np.linalg.norm(a_avoid)) > 1e-6:
-            a_cmd = self.guidance._clip_accel(a_avoid + 0.25 * a_pursuit)
+            a_cmd = self.guidance._clip_accel(a_avoid)
         else:
             a_cmd = a_pursuit
 

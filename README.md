@@ -21,13 +21,24 @@
   - `GuidanceController3D`: 3D Vector PNG / TPNG / APN, 비전 각속도 기반 무거리(Range-Free) 유도, ZEM/Time-to-Go 충돌 회피, 추력 벡터링 기반 목표 추력(`T_des`)·목표 각속도(`omega_des`) 변환
 - `guidance_pipeline/pipeline.py`
   - `AutonomousGuidancePipeline`: 모듈 1~4 통합 폐루프 파이프라인
+- `guidance_pipeline/simulator_6dof.py` & `run_6dof_visual_sim.py`
+  - `Quadrotor6DoF`: 추력(`T_des`)·목표 각속도(`omega_des`) 추종 6-DoF 강체 동역학 + 항력·돌풍
+  - `SyntheticWorldRenderer`: 텍스처 배경/가림 기둥/이동 타깃 3D OpenCV 카메라 렌더링 (`MaskedGMC`·`ORU`·`ZEM 회피` 동시 검증 및 MP4 HUD 녹화)
+- `bench_video_tracking.py`
+  - 실제 영상(`tools/models/bottles.mp4`) + `tools/models/yolo26n.onnx` 기반 모듈 1~4 실시간 파이프라인 벤치마크
 
 ## 실행 및 테스트
 
 ```powershell
-# 데모 시뮬레이션 실행
+# 1) 6-DoF 폐루프 3D 합성 카메라 시뮬레이터 실행 (output/*.mp4 생성)
+& ".\.venv\Scripts\python.exe" "TEST_Guidance\run_6dof_visual_sim.py" --scenario all
+
+# 2) 실제 YOLO26 ONNX + 영상 기반 통합 파이프라인 벤치마크
+& ".\.venv\Scripts\python.exe" "TEST_Guidance\bench_video_tracking.py"
+
+# 3) 경량 점질량 데모 실행
 & ".\.venv\Scripts\python.exe" "TEST_Guidance\demo_simulation.py"
 
-# 단위 및 통합 테스트 실행
+# 4) 단위 및 통합 테스트 실행
 & ".\.venv\Scripts\python.exe" -m unittest discover -s "TEST_Guidance\tests" -v
 ```

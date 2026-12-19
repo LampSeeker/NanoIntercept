@@ -25,6 +25,13 @@ from .module3_inekf_kalmannet import (
 )
 from .module4_guidance_3d import GuidanceController3D, vee_map
 from .pipeline import AutonomousGuidancePipeline, PipelineOutput
+from .simulator_6dof import (
+    STANDARD_CAM_TO_BODY,
+    ObstaclePillar,
+    Quadrotor6DoF,
+    SensorLatencyBuffer,
+    SyntheticWorldRenderer,
+)
 
 __all__ = [
     "yolo26_postprocess",
@@ -48,4 +55,9 @@ __all__ = [
     "GuidanceController3D",
     "AutonomousGuidancePipeline",
     "PipelineOutput",
+    "STANDARD_CAM_TO_BODY",
+    "ObstaclePillar",
+    "Quadrotor6DoF",
+    "SensorLatencyBuffer",
+    "SyntheticWorldRenderer",
 ]
