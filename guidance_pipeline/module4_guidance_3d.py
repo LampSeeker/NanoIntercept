@@ -159,7 +159,8 @@ class GuidanceController3D:
                 norm_u = float(np.linalg.norm(u_avoid))
             u_avoid /= max(norm_u, 1e-3)
         else:
-            u_avoid = zem / zem_dist
+            # zem = (obs_future - self_future) points toward obstacle; self repels along -zem
+            u_avoid = -(zem / zem_dist)
 
         a_avoid = (2.0 * (safe_radius - zem_dist) / max(t_go ** 2, 0.05)) * u_avoid
         return self._clip_accel(a_avoid)

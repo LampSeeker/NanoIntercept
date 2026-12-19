@@ -26,10 +26,15 @@
   - `SyntheticWorldRenderer`: 텍스처 배경/가림 기둥/이동 타깃 3D OpenCV 카메라 렌더링 (`MaskedGMC`·`ORU`·`ZEM 회피` 동시 검증 및 MP4 HUD 녹화)
 - `bench_video_tracking.py`
   - 실제 영상(`tools/models/bottles.mp4`) + `tools/models/yolo26n.onnx` 기반 모듈 1~4 실시간 파이프라인 벤치마크
+- `sim3d_server.py` & `web/index.html`
+  - Three.js 기반 **실시간 인터랙티브 3D 공간 시뮬레이터** (자유 시점/기체 추적, 3D 기체 자세·시선 벡터·InEKF 추정구·장애물 안전반경·온보드 OpenCV 카메라 POV 동시 표시)
 
 ## 실행 및 테스트
 
 ```powershell
+# 0) 인터랙티브 3D 웹 시뮬레이터 실행 (브라우저 자동 열기)
+& ".\.venv\Scripts\python.exe" "TEST_Guidance\sim3d_server.py" --open-browser
+
 # 1) 6-DoF 폐루프 3D 합성 카메라 시뮬레이터 실행 (output/*.mp4 생성)
 & ".\.venv\Scripts\python.exe" "TEST_Guidance\run_6dof_visual_sim.py" --scenario all
 

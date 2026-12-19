@@ -71,6 +71,16 @@ class TestModule4Guidance3D(unittest.TestCase):
         self.assertGreater(float(np.linalg.norm(a_headon)), 0.1)
         self.assertLessEqual(float(np.linalg.norm(a_headon)), 15.0 + 1e-9)
 
+        # Obstacle slightly to +Y (left) -> avoidance acceleration must push -Y (right, away)
+        a_offset = ctrl.compute_collision_avoidance_accel(
+            self_pos=[0.0, 0.0, 10.0],
+            self_vel=[15.0, 0.0, 0.0],
+            obs_pos=[20.0, 0.5, 10.0],
+            obs_vel=[0.0, 0.0, 0.0],
+            safe_radius=3.0,
+        )
+        self.assertLess(a_offset[1], -0.5)
+
         # Safe offset (ZEM = 10m > 3m) -> zero avoidance
         a_safe = ctrl.compute_collision_avoidance_accel(
             self_pos=[0.0, 0.0, 10.0],

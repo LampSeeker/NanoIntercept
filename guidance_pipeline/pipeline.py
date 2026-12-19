@@ -221,20 +221,34 @@ class AutonomousGuidancePipeline:
                 los_vec = target_future_pos - p_self
 
         a_avoid = np.zeros(3, dtype=np.float64)
+        avoid_buffer_scale = 1.0
         if obstacle_states:
             for obs_pos, obs_vel in obstacle_states:
-                a_avoid += self.guidance.compute_collision_avoidance_accel(
+                a_obs = self.guidance.compute_collision_avoidance_accel(
                     self_pos=p_self,
                     self_vel=v_self,
                     obs_pos=obs_pos,
                     obs_vel=obs_vel,
                     safe_radius=self.safe_radius,
                 )
+                a_avoid += a_obs
+
+                # Prevent bang-bang chattering right at the ZEM == safe_radius boundary
+                if self.safe_radius > 1e-3:
+                    r_obs = np.asarray(obs_pos, dtype=np.float64) - p_self
+                    dist_obs = max(float(np.linalg.norm(r_obs)), 1e-3)
+                    v_rel_obs = np.asarray(obs_vel, dtype=np.float64) - v_self
+                    vc_obs = -float(np.dot(v_rel_obs, r_obs / dist_obs))
+                    if vc_obs > 0.1:
+                        zem_obs = r_obs + v_rel_obs * (dist_obs / vc_obs)
+                        zem_ratio = float(np.linalg.norm(zem_obs)) / self.safe_radius
+                        if zem_ratio < 1.35:
+                            avoid_buffer_scale = min(avoid_buffer_scale, max(0.0, (zem_ratio - 1.0) / 0.35))
 
         if float(np.linalg.norm(a_avoid)) > 1e-6:
             a_cmd = self.guidance._clip_accel(a_avoid)
         else:
-            a_cmd = a_pursuit
+            a_cmd = self.guidance._clip_accel(a_pursuit * avoid_buffer_scale)
 
         thrust_des, omega_des, r_des = self.guidance.accel_to_attitude_rates(
             a_cmd=a_cmd,
