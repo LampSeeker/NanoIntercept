@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TEST_Guidance | 3D 자율 유도·추적 실시간 시뮬레이터</title>
+  <title>TEST_Guidance | 3D 자율 유도·추적 Flight Analyzer</title>
   <style>
     :root {
       --bg: #0b1118;
@@ -16,35 +16,37 @@
       --green: #4ade80;
       --amber: #fbbf24;
       --red: #f87171;
+      --purple: #c084fc;
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-    .app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+    .app { display: grid; grid-template-columns: 310px 1fr; height: 100vh; }
+
     .sidebar {
       background: var(--panel);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       overflow-y: auto;
-      padding: 14px;
-      gap: 12px;
+      padding: 12px;
+      gap: 10px;
     }
-    .brand { border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .brand { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
     .brand small { color: var(--accent); letter-spacing: .12em; font-weight: 700; font-size: 11px; }
-    .brand h1 { margin: 4px 0 2px; font-size: 16px; }
-    .brand p { margin: 0; color: var(--muted); font-size: 12px; }
+    .brand h1 { margin: 3px 0 2px; font-size: 15px; }
+    .brand p { margin: 0; color: var(--muted); font-size: 11.5px; }
 
     .card {
       background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 9px 11px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
-    .card-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
-    label.ctrl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text); }
+    .card-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
+    label.ctrl { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text); }
     .ctrl-head { display: flex; justify-content: space-between; align-items: center; }
     .ctrl-head output { color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; }
     input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
@@ -53,7 +55,7 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 5px 8px;
+      padding: 4px 7px;
       font-size: 12px;
       width: 100%;
     }
@@ -63,45 +65,47 @@
       border: 1px solid var(--border);
       background: #1d2d40;
       color: var(--text);
-      border-radius: 8px;
-      padding: 8px 12px;
+      border-radius: 7px;
+      padding: 7px 10px;
       font-weight: 600;
+      font-size: 12px;
       cursor: pointer;
       transition: background .15s;
     }
     .btn:hover { background: #263b54; }
     .btn-primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
     .btn-primary:hover { background: #0369a1; }
-    .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 6px; }
+    .btn-sm { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; }
     .btn.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
 
-    .viewport-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    .main-col { display: flex; flex-direction: column; height: 100vh; min-width: 0; }
+    .viewport-wrap { position: relative; flex: 1 1 auto; min-height: 280px; overflow: hidden; }
     #canvas3d { width: 100%; height: 100%; display: block; }
 
     .hud-top-left {
       position: absolute;
-      top: 12px;
-      left: 12px;
+      top: 10px;
+      left: 10px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       pointer-events: none;
     }
     .hud-row { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
     .telemetry-box {
-      background: rgba(11, 17, 24, 0.84);
+      background: rgba(11, 17, 24, 0.86);
       backdrop-filter: blur(8px);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
-      min-width: 280px;
+      padding: 9px 12px;
+      min-width: 300px;
       pointer-events: auto;
     }
     .badge {
       display: inline-block;
       padding: 2px 8px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       letter-spacing: .04em;
     }
@@ -109,69 +113,144 @@
     .badge-occluded { background: rgba(251, 191, 36, .18); color: var(--amber); border: 1px solid rgba(251, 191, 36, .5); }
     .badge-avoid { background: rgba(248, 113, 113, .18); color: var(--red); border: 1px solid rgba(248, 113, 113, .5); }
 
-    .metrics-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 14px; margin-top: 8px; font-variant-numeric: tabular-nums; }
-    .metric-label { font-size: 11px; color: var(--muted); }
-    .metric-val { font-size: 13px; font-weight: 700; }
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; margin-top: 7px; font-variant-numeric: tabular-nums; }
+    .metric-label { font-size: 10.5px; color: var(--muted); }
+    .metric-val { font-size: 12.5px; font-weight: 700; }
 
     .hud-top-right {
       position: absolute;
-      top: 12px;
-      right: 12px;
+      top: 10px;
+      right: 10px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      width: 300px;
+      gap: 6px;
+      width: 280px;
     }
     .pip-box {
-      background: rgba(11, 17, 24, 0.88);
+      background: rgba(11, 17, 24, 0.9);
       border: 1px solid var(--border);
       border-radius: 10px;
       overflow: hidden;
     }
     .pip-header {
-      padding: 6px 10px;
+      padding: 5px 10px;
       font-size: 11px;
       color: var(--muted);
       border-bottom: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
     }
-    #camImg { width: 100%; height: 210px; object-fit: cover; display: block; background: #070b10; }
-    #chartCanvas { width: 100%; height: 90px; display: block; background: rgba(11, 17, 24, 0.88); border: 1px solid var(--border); border-radius: 10px; }
-
+    #camImg { width: 100%; height: 195px; object-fit: cover; display: block; background: #070b10; }
     .legend {
-      background: rgba(11, 17, 24, 0.84);
+      background: rgba(11, 17, 24, 0.86);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 10px;
+      border-radius: 9px;
+      padding: 6px 9px;
       display: flex;
       flex-wrap: wrap;
-      gap: 8px 12px;
+      gap: 6px 10px;
       font-size: 11px;
     }
-    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
 
     .transport {
       position: absolute;
-      left: 12px;
-      right: 12px;
-      bottom: 12px;
-      background: rgba(11, 17, 24, 0.9);
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      background: rgba(11, 17, 24, 0.92);
       backdrop-filter: blur(8px);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 8px 12px;
+      padding: 7px 10px;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .transport input[type="range"] { flex: 1; }
-    .status-text { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); min-width: 110px; text-align: right; }
+    .status-text { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--muted); min-width: 112px; text-align: right; }
 
-    @media (max-width: 960px) {
-      .app { grid-template-columns: 1fr; grid-template-rows: auto 65vh; overflow-y: auto; }
+    /* Bottom Engineering Analysis Dock */
+    .analyzer-dock {
+      height: 235px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      overflow: hidden;
+      transition: height .18s ease;
+    }
+    .analyzer-dock.collapsed { height: 34px; }
+    .dock-pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      border-right: 1px solid var(--border);
+    }
+    .dock-pane:last-child { border-right: none; }
+    .dock-header {
+      height: 34px;
+      padding: 0 10px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .tabs { display: flex; gap: 4px; }
+    .tab-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: #1d2d40; border-color: var(--border); color: var(--accent); }
+    .chart-wrap { flex: 1; position: relative; min-height: 0; padding: 6px 8px; }
+    #analysisCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+    .log-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 8px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log-item {
+      display: flex;
+      gap: 7px;
+      padding: 4px 7px;
+      border-radius: 6px;
+      background: rgba(24, 36, 51, 0.7);
+      border: 1px solid transparent;
+      cursor: pointer;
+      align-items: baseline;
+    }
+    .log-item:hover { border-color: var(--accent); }
+    .log-item.active-step { border-color: var(--accent); background: rgba(56, 189, 248, 0.14); }
+    .log-t { color: var(--muted); min-width: 48px; }
+    .log-code { font-weight: 700; min-width: 118px; }
+    .lvl-INFO { color: var(--accent); }
+    .lvl-OK { color: var(--green); }
+    .lvl-WARN { color: var(--amber); }
+
+    @media (max-width: 980px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow-y: auto; }
       html, body { overflow: auto; }
-      .hud-top-right { width: 220px; }
+      .main-col { height: auto; }
+      .viewport-wrap { height: 58vh; }
+      .analyzer-dock { grid-template-columns: 1fr; height: auto; }
+      .chart-wrap { height: 180px; }
+      .log-list { max-height: 180px; }
     }
   </style>
   <script type="importmap">
@@ -187,9 +266,9 @@
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
-      <small>TEST_GUIDANCE · 6-DOF 3D SIM</small>
+      <small>TEST_GUIDANCE · FLIGHT ANALYZER</small>
       <h1>3D 자율 유도·추적 시뮬레이터</h1>
-      <p>YOLO26 → OC-SORT+GMC → InEKF → 3D PNG/APN 폐루프</p>
+      <p>YOLO26 → OC-SORT+GMC → InEKF → 3D PNG/APN</p>
     </div>
 
     <div class="card">
@@ -224,7 +303,7 @@
         <div class="ctrl-head"><span>돌풍 외란 진폭 (m/s²)</span><output id="outWind">0.5</output></div>
         <input id="inWind" type="range" min="0" max="2.5" step="0.1" value="0.5">
       </label>
-      <label class="chk"><input id="chkGmc" type="checkbox" checked> Masked GMC 배경 보정 사용</label>
+      <label class="chk"><input id="chkGmc" type="checkbox" checked> Masked GMC 배경 보정</label>
       <label class="chk"><input id="chkKnet" type="checkbox"> KalmanNet (GRU) 이득 예측기</label>
     </div>
 
@@ -247,77 +326,106 @@
     </div>
 
     <div class="card" id="summaryCard">
-      <div class="card-title">에피소드 검증 요약</div>
-      <div id="summaryText" style="font-size:12px;color:var(--muted);">불러오는 중...</div>
+      <div class="card-title">비행 성능 요약 (Post-Flight)</div>
+      <div id="summaryText" style="font-size:11.5px;color:var(--muted);line-height:1.55;">불러오는 중...</div>
     </div>
   </aside>
 
-  <main class="viewport-wrap">
-    <div id="canvas3d"></div>
+  <div class="main-col">
+    <main class="viewport-wrap">
+      <div id="canvas3d"></div>
 
-    <div class="hud-top-left">
-      <div class="hud-row">
-        <button class="btn btn-sm cam-btn active" data-cam="orbit">자유 3D 시점 (Orbit)</button>
-        <button class="btn btn-sm cam-btn" data-cam="chase">기체 추적 (Chase)</button>
-        <button class="btn btn-sm cam-btn" data-cam="mid">전체 조감 (Midpoint)</button>
-      </div>
-      <div class="telemetry-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:13px;">실시간 6-DoF 텔레메트리</strong>
-          <span id="modeBadge" class="badge badge-pursuit">PURSUIT</span>
+      <div class="hud-top-left">
+        <div class="hud-row">
+          <button class="btn btn-sm cam-btn active" data-cam="orbit">자유 3D (Orbit)</button>
+          <button class="btn btn-sm cam-btn" data-cam="chase">기체 추적 (Chase)</button>
+          <button class="btn btn-sm cam-btn" data-cam="mid">전체 조감 (Mid)</button>
         </div>
-        <div class="metrics-grid">
-          <div><div class="metric-label">상대 거리 (Range)</div><div class="metric-val" id="mRange">-</div></div>
-          <div><div class="metric-label">접근 속도 (Vc)</div><div class="metric-val" id="mVc">-</div></div>
-          <div><div class="metric-label">목표 추력 (T_des)</div><div class="metric-val" id="mThrust">-</div></div>
-          <div><div class="metric-label">|Ω_LOS| (rad/s)</div><div class="metric-val" id="mLos">-</div></div>
-          <div><div class="metric-label">InEKF 추정 오차</div><div class="metric-val" id="mInEkf">-</div></div>
-          <div><div class="metric-label">목표 각속도 ω_des</div><div class="metric-val" id="mOmega">-</div></div>
+        <div class="telemetry-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:12.5px;">실시간 6-DoF 텔레메트리</strong>
+            <span id="modeBadge" class="badge badge-pursuit">PURSUIT</span>
+          </div>
+          <div class="metrics-grid">
+            <div><div class="metric-label">거리 (Range)</div><div class="metric-val" id="mRange">-</div></div>
+            <div><div class="metric-label">접근속도 (Vc)</div><div class="metric-val" id="mVc">-</div></div>
+            <div><div class="metric-label">|Ω_LOS|</div><div class="metric-val" id="mLos">-</div></div>
+            <div><div class="metric-label">목표추력 T_des</div><div class="metric-val" id="mThrust">-</div></div>
+            <div><div class="metric-label">|a_cmd|</div><div class="metric-val" id="mAcc">-</div></div>
+            <div><div class="metric-label">기체속도 |v|</div><div class="metric-val" id="mSpeed">-</div></div>
+            <div><div class="metric-label">자세 (R/P °)</div><div class="metric-val" id="mAtt">-</div></div>
+            <div><div class="metric-label">InEKF 위치오차</div><div class="metric-val" id="mInEkf">-</div></div>
+            <div><div class="metric-label">장애물 여유</div><div class="metric-val" id="mObs">-</div></div>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div class="hud-top-right">
-      <div class="pip-box">
-        <div class="pip-header"><span>온보드 카메라 POV (OpenCV + OC-SORT)</span><span id="trackLbl">ID: -</span></div>
-        <img id="camImg" alt="Onboard Camera View">
+      <div class="hud-top-right">
+        <div class="pip-box">
+          <div class="pip-header"><span>온보드 카메라 POV (OpenCV + OC-SORT)</span><span id="trackLbl">ID: -</span></div>
+          <img id="camImg" alt="Onboard Camera View">
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:#4ade80"></i>내 기체</span>
+          <span><i class="dot" style="background:#fbbf24"></i>타깃 실제</span>
+          <span><i class="dot" style="background:#38bdf8"></i>InEKF 추정</span>
+          <span><i class="dot" style="background:#f87171"></i>장애물/가속도</span>
+        </div>
       </div>
-      <canvas id="chartCanvas" width="300" height="90"></canvas>
-      <div class="legend">
-        <span><i class="dot" style="background:#4ade80"></i>내 기체</span>
-        <span><i class="dot" style="background:#fbbf24"></i>타깃 실제</span>
-        <span><i class="dot" style="background:#38bdf8"></i>InEKF 추정</span>
-        <span><i class="dot" style="background:#f87171"></i>장애물/회피</span>
-      </div>
-    </div>
 
-    <div class="transport">
-      <button id="playBtn" class="btn btn-sm btn-primary">일시정지</button>
-      <button id="resetBtn" class="btn btn-sm">처음으로</button>
-      <button id="prevBtn" class="btn btn-sm">&lt;</button>
-      <button id="nextBtn" class="btn btn-sm">&gt;</button>
-      <select id="speedSel" style="width:74px;">
-        <option value="0.25">0.25x</option>
-        <option value="0.5">0.5x</option>
-        <option value="1" selected>1.0x</option>
-        <option value="2">2.0x</option>
-      </select>
-      <input id="scrubber" type="range" min="0" max="100" value="0">
-      <div class="status-text" id="timeLbl">0 / 0 (0.00s)</div>
-    </div>
-  </main>
+      <div class="transport">
+        <button id="playBtn" class="btn btn-sm btn-primary">일시정지</button>
+        <button id="resetBtn" class="btn btn-sm">처음으로</button>
+        <button id="prevBtn" class="btn btn-sm">&lt;</button>
+        <button id="nextBtn" class="btn btn-sm">&gt;</button>
+        <select id="speedSel" style="width:70px;">
+          <option value="0.25">0.25x</option>
+          <option value="0.5">0.5x</option>
+          <option value="1" selected>1.0x</option>
+          <option value="2">2.0x</option>
+        </select>
+        <input id="scrubber" type="range" min="0" max="100" value="0">
+        <div class="status-text" id="timeLbl">0 / 0 (0.00s)</div>
+      </div>
+    </main>
+
+    <section class="analyzer-dock" id="analyzerDock">
+      <div class="dock-pane">
+        <div class="dock-header">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="guidance">유도·기하 (Range / Vc / Ω_LOS)</button>
+            <button class="tab-btn" data-tab="control">제어·추력 (|a_cmd| / |a_avoid| / T_des)</button>
+            <button class="tab-btn" data-tab="estimation">자세·추정 (Roll / Pitch / InEKF 오차)</button>
+          </div>
+          <span id="chartLegend" style="font-size:11px;color:var(--muted);">클릭하여 시점 이동</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="analysisCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="dock-pane">
+        <div class="dock-header">
+          <span style="font-size:11.5px;font-weight:700;color:var(--text);">비행 이벤트 로그 (Flight Event Log)</span>
+          <div style="display:flex;gap:6px;">
+            <button id="csvBtn" class="btn btn-sm">CSV 내보내기</button>
+            <button id="collapseBtn" class="btn btn-sm">접기</button>
+          </div>
+        </div>
+        <div class="log-list" id="eventLogList"></div>
+      </div>
+    </section>
+  </div>
 </div>
 
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-// Coordinate transform: Python World (X fwd, Y left, Z up) -> Three.js (X fwd, Y up, -Z left)
 function toThree(p) {
   return new THREE.Vector3(p[0], p[2], -p[1]);
 }
 
-// Similarity transform R_three = P * R_py * P^T
 function rotPyToThree(R) {
   const m = new THREE.Matrix4();
   m.set(
@@ -332,10 +440,9 @@ function rotPyToThree(R) {
 const PRESETS = {
   maneuvering_3d: { n: 4.5, amax: 19, safe: 4.0, lat: 35, wind: 0.5, tx: 44, ty: -4, tz: 18, vx: 2.5, vy: 5.5, vz: 2.0, man: 3.5 },
   pursuit_occlusion: { n: 4.5, amax: 18, safe: 0.0, lat: 35, wind: 0.4, tx: 42, ty: -3, tz: 16.5, vx: 1.0, vy: 7.0, vz: 0.0, man: 0.0 },
-  obstacle_avoidance: { n: 4.5, amax: 18, safe: 6.0, lat: 35, wind: 0.3, tx: 48, ty: 1.0, tz: 15.5, vx: 2.0, vy: 0.5, vz: 0.0, man: 0.0 }
+  obstacle_avoidance: { n: 4.5, amax: 18, safe: 6.5, lat: 35, wind: 0.3, tx: 48, ty: 1.0, tz: 15.5, vx: 2.0, vy: 0.5, vz: 0.0, man: 0.0 }
 };
 
-// --- Three.js Scene Setup ---
 const container = document.getElementById('canvas3d');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1118);
@@ -353,7 +460,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.target.set(22, 15, 0);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+scene.add(new THREE.AmbientLight(0xffffff, 0.68));
 const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
 dirLight.position.set(30, 60, 40);
 scene.add(dirLight);
@@ -363,7 +470,6 @@ grid.position.set(25, 0, 0);
 scene.add(grid);
 scene.add(new THREE.AxesHelper(6));
 
-// --- 3D Entities ---
 function buildQuadrotorMesh() {
   const grp = new THREE.Group();
   const body = new THREE.Mesh(
@@ -388,7 +494,6 @@ function buildQuadrotorMesh() {
     grp.add(r);
   }
 
-  // Forward Camera FOV Cone pointing along +X
   const fovGeo = new THREE.ConeGeometry(2.2, 5.5, 4, 1, true);
   fovGeo.rotateZ(Math.PI / 2);
   fovGeo.rotateX(Math.PI / 4);
@@ -422,8 +527,7 @@ scene.add(losLine);
 
 function makeTrail(color) {
   const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 });
-  const geo = new THREE.BufferGeometry();
-  const line = new THREE.Line(geo, mat);
+  const line = new THREE.Line(new THREE.BufferGeometry(), mat);
   scene.add(line);
   return line;
 }
@@ -435,9 +539,7 @@ const obstacleGroup = new THREE.Group();
 scene.add(obstacleGroup);
 
 function rebuildObstacles(obstacles, safeRadius) {
-  while (obstacleGroup.children.length > 0) {
-    obstacleGroup.remove(obstacleGroup.children[0]);
-  }
+  while (obstacleGroup.children.length > 0) obstacleGroup.remove(obstacleGroup.children[0]);
   for (const obs of obstacles) {
     const h = obs.z_max - obs.z_min;
     const cyl = new THREE.Mesh(
@@ -457,19 +559,17 @@ function rebuildObstacles(obstacles, safeRadius) {
   }
 }
 
-// --- Simulation State & Playback ---
 let simData = null;
 let curIdx = 0;
 let playing = true;
 let camMode = 'orbit';
+let activeTab = 'guidance';
 let accumTime = 0;
 let lastRaf = performance.now();
 
 const byId = id => document.getElementById(id);
-
 function bindSlider(inputId, outputId) {
-  const inp = byId(inputId);
-  const out = byId(outputId);
+  const inp = byId(inputId), out = byId(outputId);
   inp.addEventListener('input', () => { out.value = inp.value; });
 }
 bindSlider('inN', 'outN');
@@ -487,15 +587,29 @@ byId('scenarioSelect').addEventListener('change', (e) => {
   byId('inSafe').value = p.safe; byId('outSafe').value = p.safe;
   byId('inLat').value = p.lat; byId('outLat').value = p.lat;
   byId('inWind').value = p.wind; byId('outWind').value = p.wind;
-  byId('tgtX').value = p.tx;
-  byId('tgtY').value = p.ty;
-  byId('tgtZ').value = p.tz;
-  byId('tgtVx').value = p.vx;
-  byId('tgtVy').value = p.vy;
-  byId('tgtVz').value = p.vz;
+  byId('tgtX').value = p.tx; byId('tgtY').value = p.ty; byId('tgtZ').value = p.tz;
+  byId('tgtVx').value = p.vx; byId('tgtVy').value = p.vy; byId('tgtVz').value = p.vz;
   byId('inManeuver').value = p.man; byId('outManeuver').value = p.man;
   runSimulation();
 });
+
+function renderEventLogs() {
+  const list = byId('eventLogList');
+  list.innerHTML = '';
+  if (!simData || !simData.events) return;
+  for (const ev of simData.events) {
+    const row = document.createElement('div');
+    row.className = 'log-item';
+    row.dataset.step = ev.step;
+    row.innerHTML = `<span class="log-t">[${ev.t.toFixed(2)}s]</span><span class="log-code lvl-${ev.level}">${ev.code}</span><span>${ev.message}</span>`;
+    row.addEventListener('click', () => {
+      playing = false;
+      byId('playBtn').textContent = '재생';
+      applyFrame(ev.step);
+    });
+    list.appendChild(row);
+  }
+}
 
 async function runSimulation() {
   byId('runBtn').disabled = true;
@@ -535,10 +649,12 @@ async function runSimulation() {
     const s = simData.summary;
     byId('summaryText').innerHTML =
       `스텝: <b>${s.steps_run}</b> (${(s.steps_run * s.dt).toFixed(2)}s)<br>` +
-      `최소 타깃 거리: <b>${s.min_target_dist} m</b><br>` +
-      `장애물 최소 여유: <b>${s.min_obstacle_dist ?? '-'} m</b><br>` +
-      `가림 프레임: <b>${s.occluded_frames}</b> | ORU 복구: <b>${s.reacquired_after_occlusion ? '성공' : '-'}</b>`;
+      `최소 타깃 거리: <b>${s.min_target_dist} m</b> | 장애물 여유: <b>${s.min_obstacle_dist ?? '-'} m</b><br>` +
+      `InEKF Pos RMSE: <b>${s.inekf_pos_rmse} m</b> | Vel RMSE: <b>${s.inekf_vel_rmse} m/s</b><br>` +
+      `최대 가속: <b>${s.peak_accel} m/s²</b> (포화 ${s.saturation_pct}%) | 최대 기울기: <b>${s.peak_tilt_deg}°</b><br>` +
+      `가림: <b>${s.occluded_frames}f</b> | ORU 복구: <b>${s.reacquired_after_occlusion ? '성공' : '-'}</b>`;
 
+    renderEventLogs();
     applyFrame(0);
   } catch (err) {
     byId('summaryText').textContent = '오류: ' + err.message;
@@ -548,49 +664,123 @@ async function runSimulation() {
   }
 }
 
-function drawChart(idx) {
-  const c = byId('chartCanvas');
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
+function drawAnalysisChart(idx) {
+  const canvas = byId('analysisCanvas');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(200, Math.floor(rect.width - 16));
+  const ch = Math.max(90, Math.floor(rect.height - 12));
+  if (canvas.width !== cw * dpr || canvas.height !== ch * dpr) {
+    canvas.width = cw * dpr;
+    canvas.height = ch * dpr;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cw, ch);
+
   if (!simData || simData.frames.length < 2) return;
-
   const frames = simData.frames;
-  const maxDist = Math.max(10, ...frames.map(f => f.dist));
-  ctx.strokeStyle = '#1e293b';
+  const n = frames.length;
+  const padL = 44, padR = 14, padT = 18, padB = 20;
+  const pw = cw - padL - padR, ph = ch - padT - padB;
+  const xOf = i => padL + (i / (n - 1)) * pw;
+
+  // Background occlusion / avoidance phase shading
+  for (let i = 0; i < n; i++) {
+    const x0 = xOf(i);
+    const dx = pw / (n - 1) + 0.5;
+    if (frames[i].occluded) {
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillRect(x0, padT, dx, ph);
+    } else if (frames[i].a_avoid_norm > 1e-3) {
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.14)';
+      ctx.fillRect(x0, padT, dx, ph);
+    }
+  }
+
+  // Gridlines
+  ctx.strokeStyle = '#1e2c3d';
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, c.height * 0.5);
-  ctx.lineTo(c.width, c.height * 0.5);
-  ctx.stroke();
-
-  // Range curve
-  ctx.strokeStyle = '#4ade80';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  for (let i = 0; i <= idx; i++) {
-    const x = (i / (frames.length - 1)) * (c.width - 10) + 5;
-    const y = c.height - 8 - (frames[i].dist / maxDist) * (c.height - 22);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  for (let k = 0; k <= 4; k++) {
+    const y = padT + (k / 4) * ph;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(padL + pw, y);
+    ctx.stroke();
   }
-  ctx.stroke();
 
-  // |a_cmd| curve
-  const maxA = Math.max(10, simData.params.max_accel);
-  ctx.strokeStyle = '#f87171';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  for (let i = 0; i <= idx; i++) {
-    const a = frames[i].a_cmd;
-    const mag = Math.hypot(a[0], a[1], a[2]);
-    const x = (i / (frames.length - 1)) * (c.width - 10) + 5;
-    const y = c.height - 8 - (mag / maxA) * (c.height - 22);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  let series = [];
+  if (activeTab === 'guidance') {
+    series = [
+      { label: 'Range (m)', color: '#4ade80', vals: frames.map(f => f.dist), min: 0 },
+      { label: 'Vc (m/s)', color: '#38bdf8', vals: frames.map(f => f.v_closing), min: 0 },
+      { label: '|Ω_LOS|×10', color: '#fbbf24', vals: frames.map(f => f.omega_los_norm * 10.0), min: 0 },
+    ];
+  } else if (activeTab === 'control') {
+    series = [
+      { label: '|a_cmd| (m/s²)', color: '#f87171', vals: frames.map(f => f.a_cmd_norm), min: 0 },
+      { label: '|a_avoid| (m/s²)', color: '#fbbf24', vals: frames.map(f => f.a_avoid_norm), min: 0 },
+      { label: 'T_des (N)', color: '#38bdf8', vals: frames.map(f => f.thrust_des), min: 0 },
+    ];
+  } else {
+    series = [
+      { label: 'Roll (°)', color: '#38bdf8', vals: frames.map(f => f.roll_deg) },
+      { label: 'Pitch (°)', color: '#c084fc', vals: frames.map(f => f.pitch_deg) },
+      { label: 'InEKF Err×10', color: '#4ade80', vals: frames.map(f => (f.inekf_err ?? 0) * 10.0) },
+    ];
   }
+
+  let gMin = Infinity, gMax = -Infinity;
+  for (const s of series) {
+    for (const v of s.vals) {
+      if (v < gMin) gMin = v;
+      if (v > gMax) gMax = v;
+    }
+    if (s.min !== undefined) gMin = Math.min(gMin, s.min);
+  }
+  if (gMax - gMin < 1e-3) { gMax += 1; gMin -= 1; }
+  const yOf = v => padT + ph - ((v - gMin) / (gMax - gMin)) * ph;
+
+  // Y-axis numeric labels
+  ctx.fillStyle = '#8ea3b8';
+  ctx.font = '10px ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(gMax.toFixed(1), padL - 5, padT + 8);
+  ctx.fillText(((gMax + gMin) * 0.5).toFixed(1), padL - 5, padT + ph * 0.5 + 3);
+  ctx.fillText(gMin.toFixed(1), padL - 5, padT + ph);
+
+  // X-axis time ticks
+  ctx.textAlign = 'center';
+  for (let k = 0; k <= 4; k++) {
+    const fi = Math.round((k / 4) * (n - 1));
+    ctx.fillText(`${frames[fi].t.toFixed(1)}s`, xOf(fi), ch - 5);
+  }
+
+  // Draw curves
+  for (const s of series) {
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = xOf(i), y = yOf(s.vals[i]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Playhead cursor
+  const cx = xOf(idx);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cx, padT);
+  ctx.lineTo(cx, padT + ph);
   ctx.stroke();
 
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '10px sans-serif';
-  ctx.fillText('Range (녹) / |a_cmd| (적)', 8, 13);
+  // Legend header
+  byId('chartLegend').innerHTML = series
+    .map(s => `<span style="color:${s.color};margin-left:8px;">● ${s.label}</span>`)
+    .join('');
 }
 
 function applyFrame(idx) {
@@ -611,31 +801,26 @@ function applyFrame(idx) {
     inekfMesh.visible = false;
   }
 
-  // Acceleration arrow
   const aThree = toThree(f.a_cmd);
   const aLen = aThree.length();
   if (aLen > 0.2) {
     accelArrow.visible = true;
     accelArrow.position.copy(pSelf);
     accelArrow.setDirection(aThree.clone().normalize());
-    accelArrow.setLength(Math.min(6.0, aLen * 0.35), 0.45, 0.25);
+    accelArrow.setLength(Math.min(6.0, aLen * 0.32), 0.45, 0.25);
   } else {
     accelArrow.visible = false;
   }
 
-  // LOS line
   losLine.geometry.setFromPoints([pSelf, pTgt]);
   losLine.computeLineDistances();
   losMat.color.setHex(f.occluded_truth ? 0xf87171 : 0xe2e8f0);
 
-  // Update trails
   const slice = simData.frames.slice(0, curIdx + 1);
   selfTrail.geometry.setFromPoints(slice.map(s => toThree(s.self_pos)));
   targetTrail.geometry.setFromPoints(slice.map(s => toThree(s.target_pos)));
-  const estPts = slice.filter(s => s.inekf_pos).map(s => toThree(s.inekf_pos));
-  inekfTrail.geometry.setFromPoints(estPts);
+  inekfTrail.geometry.setFromPoints(slice.filter(s => s.inekf_pos).map(s => toThree(s.inekf_pos)));
 
-  // Camera follow modes
   if (camMode === 'chase') {
     const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(droneMesh.quaternion);
     const desiredCam = pSelf.clone().sub(fwd.multiplyScalar(9.5)).add(new THREE.Vector3(0, 3.8, 0));
@@ -646,18 +831,20 @@ function applyFrame(idx) {
     controls.target.lerp(mid, 0.15);
   }
 
-  // HUD telemetry
-  const isAvoid = Math.hypot(...f.a_avoid) > 1e-3;
+  const isAvoid = f.a_avoid_norm > 1e-3;
   const badge = byId('modeBadge');
   badge.className = 'badge ' + (isAvoid ? 'badge-avoid' : (f.occluded ? 'badge-occluded' : 'badge-pursuit'));
   badge.textContent = isAvoid ? 'ZEM AVOID' : (f.occluded ? 'OCCLUDED (ORU)' : 'PURSUIT');
 
   byId('mRange').textContent = `${f.dist.toFixed(2)} m`;
   byId('mVc').textContent = `${f.v_closing.toFixed(2)} m/s`;
+  byId('mLos').textContent = `${f.omega_los_norm.toFixed(3)} rad/s`;
   byId('mThrust').textContent = `${f.thrust_des.toFixed(2)} N`;
-  byId('mLos').textContent = `${f.omega_los_norm.toFixed(4)}`;
+  byId('mAcc').textContent = `${f.a_cmd_norm.toFixed(2)} m/s²`;
+  byId('mSpeed').textContent = `${f.self_speed.toFixed(2)} m/s`;
+  byId('mAtt').textContent = `${f.roll_deg.toFixed(1)}° / ${f.pitch_deg.toFixed(1)}°`;
   byId('mInEkf').textContent = f.inekf_err !== null ? `${f.inekf_err.toFixed(2)} m` : '-';
-  byId('mOmega').textContent = `[${f.omega_des.map(v => v.toFixed(1)).join(', ')}]`;
+  byId('mObs').textContent = f.obs_clearance !== null ? `${f.obs_clearance.toFixed(2)} m` : '-';
   byId('trackLbl').textContent = f.track_id ? `ID: ${f.track_id}` : 'ID: -';
   byId('scrubber').value = curIdx;
   byId('timeLbl').textContent = `${curIdx} / ${simData.frames.length - 1} (${f.t.toFixed(2)}s)`;
@@ -665,10 +852,9 @@ function applyFrame(idx) {
   if (simData.summary.has_cam_frames) {
     byId('camImg').src = `/api/cam_frame?step=${curIdx}`;
   }
-  drawChart(curIdx);
+  drawAnalysisChart(curIdx);
 }
 
-// --- Transport & Camera Buttons ---
 byId('runBtn').addEventListener('click', runSimulation);
 byId('playBtn').addEventListener('click', () => {
   playing = !playing;
@@ -683,6 +869,16 @@ byId('scrubber').addEventListener('input', (e) => {
   applyFrame(parseInt(e.target.value, 10));
 });
 
+byId('analysisCanvas').addEventListener('click', (e) => {
+  if (!simData || simData.frames.length < 2) return;
+  const rect = e.target.getBoundingClientRect();
+  const padL = 44, padR = 14;
+  const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR)));
+  playing = false;
+  byId('playBtn').textContent = '재생';
+  applyFrame(Math.round(frac * (simData.frames.length - 1)));
+});
+
 document.querySelectorAll('.cam-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.cam-btn').forEach(b => b.classList.remove('active'));
@@ -691,10 +887,56 @@ document.querySelectorAll('.cam-btn').forEach(btn => {
   });
 });
 
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeTab = btn.dataset.tab;
+    drawAnalysisChart(curIdx);
+  });
+});
+
+byId('collapseBtn').addEventListener('click', () => {
+  const dock = byId('analyzerDock');
+  const collapsed = dock.classList.toggle('collapsed');
+  byId('collapseBtn').textContent = collapsed ? '펼치기' : '접기';
+  setTimeout(() => {
+    camera.aspect = container.clientWidth / container.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    drawAnalysisChart(curIdx);
+  }, 200);
+});
+
+byId('csvBtn').addEventListener('click', () => {
+  if (!simData || !simData.frames.length) return;
+  const headers = ['step','t','self_x','self_y','self_z','self_vx','self_vy','self_vz','roll_deg','pitch_deg','yaw_deg','target_x','target_y','target_z','dist','v_closing','omega_los_norm','a_cmd_norm','a_avoid_norm','thrust_des','inekf_err','inekf_vel_err','occluded','track_id'];
+  const rows = [headers.join(',')];
+  for (const f of simData.frames) {
+    rows.push([
+      f.step, f.t,
+      f.self_pos[0], f.self_pos[1], f.self_pos[2],
+      f.self_vel[0], f.self_vel[1], f.self_vel[2],
+      f.roll_deg, f.pitch_deg, f.yaw_deg,
+      f.target_pos[0], f.target_pos[1], f.target_pos[2],
+      f.dist, f.v_closing, f.omega_los_norm,
+      f.a_cmd_norm, f.a_avoid_norm, f.thrust_des,
+      f.inekf_err ?? '', f.inekf_vel_err ?? '',
+      f.occluded ? 1 : 0, f.track_id ?? ''
+    ].join(','));
+  }
+  const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `flight_log_${simData.summary.scenario}.csv`;
+  a.click();
+});
+
 window.addEventListener('resize', () => {
   camera.aspect = container.clientWidth / container.clientHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(container.clientWidth, container.clientHeight);
+  drawAnalysisChart(curIdx);
 });
 
 function animate(now) {

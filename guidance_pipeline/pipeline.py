@@ -117,6 +117,9 @@ class AutonomousGuidancePipeline:
             matches = tracks[tracks[:, 4].astype(int) == int(wanted_id)]
             if len(matches) > 0:
                 return matches[0]
+            # Keep waiting on the locked track while it is still alive in the tracker (brief miss/occlusion)
+            if any(t.id == int(wanted_id) and t.time_since_update <= 5 for t in self.tracker.tracks):
+                return None
         best_idx = int(np.argmax(tracks[:, 5]))
         self.locked_track_id = int(tracks[best_idx, 4])
         return tracks[best_idx]

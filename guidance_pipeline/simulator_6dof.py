@@ -178,18 +178,29 @@ class SyntheticWorldRenderer:
         rng: Optional[np.random.Generator] = None,
     ) -> Tuple[np.ndarray, np.ndarray, bool]:
         """Render BGR camera image and synthesize ``[cx, cy, w, h, score, class_id]`` detections."""
-        frame = np.zeros((self.height, self.width, 3), dtype=np.uint8)
-        frame[: self.height // 2, :] = (210, 175, 130)  # Sky blue-gray
-        frame[self.height // 2 :, :] = (75, 100, 70)    # Ground olive-green
+        # True 3D attitude-projected sky vs ground mask via world-UP normal in camera frame
+        up_cam = self.R_c_b.T @ self_rot.T @ np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        a_u = up_cam[0] / self.fx
+        b_v = up_cam[1] / self.fy
+        c_0 = up_cam[2] - a_u * self.cx - b_v * self.cy
+        vv, uu = np.ogrid[: self.height, : self.width]
+        sky_mask = (a_u * uu + b_v * vv + c_0) > 0.0
 
-        # Draw horizon line aligned to camera pitch/roll
-        fwd_horizon = self_pos + self_rot[:, 0] * 1000.0
-        left_horizon = fwd_horizon + np.array([0.0, 800.0, 0.0]) - np.array([0.0, 0.0, self_pos[2]])
-        right_horizon = fwd_horizon - np.array([0.0, 800.0, 0.0]) - np.array([0.0, 0.0, self_pos[2]])
-        p_hl = self.project_point(left_horizon, self_pos, self_rot)
-        p_hr = self.project_point(right_horizon, self_pos, self_rot)
-        if p_hl is not None and p_hr is not None:
-            cv2.line(frame, (int(p_hl[0]), int(p_hl[1])), (int(p_hr[0]), int(p_hr[1])), (180, 180, 180), 2)
+        frame = np.empty((self.height, self.width, 3), dtype=np.uint8)
+        frame[sky_mask] = (205, 170, 125)
+        frame[~sky_mask] = (68, 92, 65)
+
+        # Draw perspective ground grid lines on z=0 plane
+        for gx in range(-20, 101, 10):
+            p1 = self.project_point(np.array([float(gx), -50.0, 0.0]), self_pos, self_rot)
+            p2 = self.project_point(np.array([float(gx), 50.0, 0.0]), self_pos, self_rot)
+            if p1 is not None and p2 is not None:
+                cv2.line(frame, (int(p1[0]), int(p1[1])), (int(p2[0]), int(p2[1])), (86, 114, 82), 1)
+        for gy in range(-50, 51, 10):
+            p1 = self.project_point(np.array([-20.0, float(gy), 0.0]), self_pos, self_rot)
+            p2 = self.project_point(np.array([100.0, float(gy), 0.0]), self_pos, self_rot)
+            if p1 is not None and p2 is not None:
+                cv2.line(frame, (int(p1[0]), int(p1[1])), (int(p2[0]), int(p2[1])), (86, 114, 82), 1)
 
         # Draw textured background landmarks for optical flow / GMC
         for lm, color in zip(self.landmarks, self.landmark_colors):

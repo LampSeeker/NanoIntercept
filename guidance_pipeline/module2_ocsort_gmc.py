@@ -137,10 +137,13 @@ class MaskedGMCProcessor:
             valid = status.reshape(-1) == 1
             valid_prev = self.prev_pts.reshape(-1, 2)[valid]
             valid_curr = curr_pts.reshape(-1, 2)[valid]
-            if len(valid_prev) >= 6:
-                m_2x3, _ = cv2.estimateAffinePartial2D(valid_prev, valid_curr, method=cv2.RANSAC)
-                if m_2x3 is not None:
-                    affine_3x3[:2, :] = m_2x3
+            if len(valid_prev) >= 8:
+                m_2x3, inliers = cv2.estimateAffinePartial2D(valid_prev, valid_curr, method=cv2.RANSAC)
+                if m_2x3 is not None and inliers is not None and int(inliers.sum()) >= 6:
+                    scale = float(np.hypot(m_2x3[0, 0], m_2x3[1, 0]))
+                    max_shift = 0.20 * float(max(gray.shape[:2]))
+                    if 0.85 <= scale <= 1.15 and abs(m_2x3[0, 2]) <= max_shift and abs(m_2x3[1, 2]) <= max_shift:
+                        affine_3x3[:2, :] = m_2x3
 
         self.prev_gray = gray
         self.prev_pts = cv2.goodFeaturesToTrack(
