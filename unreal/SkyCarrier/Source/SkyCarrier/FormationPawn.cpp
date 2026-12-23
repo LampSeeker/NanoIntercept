@@ -1,5 +1,6 @@
 #include "FormationPawn.h"
 #include "FormationPolicy.h"
+#include "SurveyTeamPolicy.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -59,6 +60,10 @@ FVector AFormationPawn::WorldPoint(const flight::Vec& P) const
 void AFormationPawn::BeginPlay()
 {
 	Super::BeginPlay();
+	bTeam = FParse::Param(FCommandLine::Get(),TEXT("SurveyTeam"));
+	bChoice = !bTeam && FParse::Param(FCommandLine::Get(),TEXT("FormationChoice"));
+	if (bTeam) { Seed = 160000; }
+	if (bChoice) { Seed = 90000; }
 	FParse::Value(FCommandLine::Get(),TEXT("FormationSeed="),Seed);
 	bStress = FParse::Param(FCommandLine::Get(),TEXT("FormationStress"));
 	if (FParse::Param(FCommandLine::Get(),TEXT("FormationOutage"))) { ModeIndex = 4; }
@@ -76,10 +81,27 @@ formation::Mode AFormationPawn::ObservationMode() const
 void AFormationPawn::Restart()
 {
 	Course = formation::Course(Seed,bStress);
+	Motion = {};
+	Course.pilot.audit = &Motion;
+	if (bTeam)
+	{
+		Team.reset(Course,Seed,bStress);
+		if (ProtocolIndex==2)
+		{
+			// During a comparison disable precisely the sensor lost in the connected run.
+			auto Baseline = Team;
+			Baseline.negotiate(Course,formation::team::trainedActor,formation::team::Protocol::LocalBids,nullptr,nullptr);
+			for (int I=0;I<formation::Count;++I)
+				if (Baseline.agents[I].role==Baseline.failureLane) { Team.forcedFailure=I; break; }
+		}
+	}
+	if (bChoice) { Survey.reset(Course,Seed,bStress); }
 	Accumulator = 0;
 	bFrozen = false;
 	for (int32 I=0; I<Towers.Num(); ++I)
 	{
+		Towers[I]->SetVisibility(!bChoice,true);
+		if (bChoice) { continue; }
 		const auto& O = Course.towers[I];
 		Towers[I]->SetWorldLocation(WorldPoint(O.pos)-FVector(0,0,38000));
 		Towers[I]->SetWorldScale3D(FVector(2*O.radius,2*O.radius,840));
@@ -99,21 +121,54 @@ void AFormationPawn::Tick(float DeltaSeconds)
 		const FKey Keys[] = {EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
 		for (int32 I=0; I<UE_ARRAY_COUNT(Keys); ++I)
 		{
-			if (PC->WasInputKeyJustPressed(Keys[I])) { ModeIndex=I; Restart(); }
+			if (!PC->WasInputKeyJustPressed(Keys[I])) { continue; }
+			if (bTeam && I<3) { ProtocolIndex=I; Restart(); }
+			else if (bChoice && I<3) { Selector=I; Restart(); }
+			else if (!bTeam && !bChoice) { ModeIndex=I; Restart(); }
 		}
 	}
-	if (bFrozen || Course.done()) { return; }
+	if (bFrozen || Finished()) { return; }
 	const auto Mode = ObservationMode();
 	const auto& Weights = formation::trained((ModeIndex == 4 || ModeIndex >= 6) ? formation::Mode::Outage :
 		ModeIndex == 1 ? formation::Mode::Solo : formation::Mode::Shared);
 	Accumulator += FMath::Min(double(DeltaSeconds),.25);
-	while (Accumulator >= formation::Dt && !Course.done())
+	while (Accumulator >= formation::Dt && !Finished())
 	{
-		Course.step(Weights, Mode);
+		if (bTeam)
+		{
+			Team.advance(Course,formation::team::trainedActor,static_cast<formation::team::Protocol>(ProtocolIndex));
+		}
+		else if (bChoice)
+		{
+			if (Survey.ready(Course))
+			{
+				static constexpr formation::survey::Weights RandomStart = {
+#include "../../Tests/policies/choice/B.txt"
+				};
+				static constexpr formation::survey::Weights Imitation = {
+#include "../../Tests/policies/choice/C.txt"
+				};
+				const auto Options = Survey.options(Course);
+				const auto* Net = Selector==0 ? nullptr : Selector==1 ? &RandomStart : &Imitation;
+				Survey.accept(Course,Options[Survey.choose(Options,Net)]);
+			}
+			Survey.advance(Course);
+		}
+		else { Course.step(Weights, Mode); }
 		Accumulator -= formation::Dt;
 	}
 	Refresh();
-	if (Course.done())
+	if (bTeam && Finished())
+	{
+		UE_LOG(LogTemp,Display,TEXT("SURVEY_TEAM seed %u mode %d pass %d measured %d returned %d forward %.3f reversed %lld"),
+			Seed,ProtocolIndex,Team.success(Course),Team.observed,Team.returned,Motion.minForward,Motion.reversing);
+	}
+	else if (bChoice && Finished())
+	{
+		UE_LOG(LogTemp,Display,TEXT("SURVEY seed %u model %d pass %d legs %d error %.4f gap %.4f"),
+			Seed,Selector,Survey.pass(Course),Survey.valid,Survey.spanError,Course.stats.gap);
+	}
+	else if (Finished())
 	{
 		UE_LOG(LogTemp,Display,TEXT("FORMATION seed %u mode %d success %d shape %.3f clearance %.3f recovery %.3f rejoined %d rejoin %.3f"),
 			Seed,ModeIndex,Course.stats.passed(Mode),Course.stats.shape,Course.stats.clear,Course.stats.recovery,Course.stats.rejoined,Course.stats.rejoin);

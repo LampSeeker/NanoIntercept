@@ -47,6 +47,28 @@ Windows, Unreal Engine 5.8, Visual Studio C++ 게임 개발 도구가 필요합�
 
 [시드별 기록](unreal/SkyCarrier/Tests/policies/formation/holdout-episodes.csv) · [학습 곡선 데이터](unreal/SkyCarrier/Tests/policies/formation/resilient-train.csv) · [판정 기준과 한계](unreal/SkyCarrier/README.md#통신-단절과-복구)
 
+## 대형 선택과 자리 배정
+
+`-FormationLab -FormationChoice`는 네 대가 세 관측 구역을 지나는 별도 39초 코스입니다. `1`은 규칙, `2`는 무작위 초기화 후 강화학습, `3`은 모방 후 강화학습입니다. 같은 하위 비행 제어기를 사용하고, 구간마다 V자·일렬·횡렬과 기체별 자리를 함께 선택합니다.
+
+```powershell
+.\Start-SkyCarrier.cmd -FormationLab -FormationChoice
+```
+
+[실험 방법과 교범 적용 범위](unreal/SkyCarrier/Tests/FormationChoice.md) · [브라우저 재생과 학습 곡선](unreal/SkyCarrier/Tests/policies/choice/replay.html) · [새 시드 평가](unreal/SkyCarrier/Tests/policies/choice/summary.csv)
+
+## 분산 측량과 비행 기록
+
+네 기체가 세 구역을 나눠 맡습니다. 12초에 카메라 하나가 고장 나면 담당을 다시 정하고, 23~35초에는 통신 없이 마지막 배정을 유지합니다. 두 차례 선회해 124초에 출발 지점 상공으로 복귀합니다.
+
+```powershell
+.\Start-SkyCarrier.cmd -FormationLab -SurveyTeam
+```
+
+`1` 분산 배정, `2` 첫 배정 고정, `3` 메시지 차단을 같은 시드에서 비교할 수 있습니다. 브라우저에서는 학습 전 정책도 볼 수 있습니다. 리플레이 파일을 로컬에 저장해 열면 외부 연결 없이 재생됩니다.
+
+[비행 리플레이](unreal/SkyCarrier/Tests/policies/survey/replay.html) · [측량 결과와 비행 모델의 한계](unreal/SkyCarrier/Tests/SurveyTeam.md) · [급감속과 후진 검사](unreal/SkyCarrier/Tests/policies/survey/motion.csv) · [대형 선택 초기화 5회 비교](unreal/SkyCarrier/Tests/policies/choice/seeds.csv)
+
 ## 테스트와 재학습
 
 다음 명령은 저장소 루트 기준입니다. C++ 회귀 테스트에는 Visual Studio와 Unreal의 Eigen 헤더가 필요합니다. 편대 학습기와 재생 보고서 생성에는 Visual Studio C++와 Python 3이 필요합니다.

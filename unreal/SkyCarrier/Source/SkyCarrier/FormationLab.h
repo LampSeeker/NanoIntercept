@@ -13,6 +13,7 @@ using flight::length;
 constexpr int Hz = 30, End = 58 * Hz, Exit = 41 * Hz;
 constexpr double Dt = 1. / Hz, Radius = 6;
 constexpr int Count = 4;
+using Slots = std::array<Vec, Count>;
 constexpr int BaseFeatures = 13;
 using Policy = std::array<float, BaseFeatures + 2>;
 enum class Mode { Shared, Solo, NoBroadcast, Reference, Outage };
@@ -52,6 +53,7 @@ public:
 	std::array<Craft, Count> craft{};
 	std::array<Obstacle, 2> towers{};
 	Summary stats;
+	flight::PilotPolicy pilot;
 
 	explicit Course(unsigned seed, bool stress = false)
 	{
@@ -89,7 +91,7 @@ public:
 	double time() const { return tick*Dt; }
 	bool done() const { return tick >= End; }
 	bool offline() const { return tick >= offlineAt && tick < onlineAt; }
-	void step(const Policy& weights, Mode mode = Mode::Shared)
+	void step(const Policy& weights, Mode mode = Mode::Shared, const Slots* targets = nullptr)
 	{
 		if (done()) { return; }
 		// Snapshot before decisions. No drone can see a peer's next state early.
@@ -109,10 +111,10 @@ public:
 			auto& c = craft[i];
 			if (!c.active) { continue; }
 			const auto before = c.attitude;
-			flight::flyDrone(c.velocity,c.attitude,c.desired,Dt,true);
+			flight::flyDrone(c.velocity,c.attitude,c.desired,Dt,true,1,pilot);
 			change += std::abs(c.attitude.roll-before.roll)+std::abs(c.attitude.pitch-before.pitch);
 			c.pos = c.pos + c.velocity*Dt;
-			c.slot = centre + offset(i);
+			c.slot = centre + (targets ? forward*(*targets)[i].x + right*(*targets)[i].y : offset(i));
 		}
 		if (tick == Exit) { craft[departing].active = false; }
 		measure(change);
