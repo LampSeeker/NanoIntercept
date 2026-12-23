@@ -22,15 +22,11 @@ class GuidanceController3D:
         max_accel: float = 15.0,
         mass_kg: float = 1.2,
         attitude_kp: float = 6.0,
-        min_effective_range: float = 3.0,
-        min_vertical_accel: float = -6.0,
     ):
         self.N = float(nav_constant)
         self.a_max = float(max_accel)
         self.mass = float(mass_kg)
         self.k_R = float(attitude_kp)
-        self.min_effective_range = float(min_effective_range)
-        self.min_vertical_accel = float(min_vertical_accel)
         self.gravity = np.array([0.0, 0.0, -9.81], dtype=np.float64)
 
     def _clip_accel(self, a_cmd: np.ndarray) -> np.ndarray:
@@ -62,11 +58,6 @@ class GuidanceController3D:
         v_closing = -float(np.dot(v_rel, u_r))
         omega_los = np.cross(r_vec, v_rel) / (dist ** 2)
 
-        # Terminal 1/R^2 singularity guard: hold collision course inside min_effective_range
-        eff_dist = max(dist, self.min_effective_range)
-        omega_los_cmd = np.cross(r_vec, v_rel) / (eff_dist ** 2)
-        terminal_taper = min(1.0, dist / max(self.min_effective_range, 1e-3))
-
         if mode == "tpng":
             u_ref = u_r
         elif mode == "vector_png":
@@ -75,12 +66,12 @@ class GuidanceController3D:
         else:
             raise ValueError(f"Unsupported guidance mode '{mode}', expected 'vector_png' or 'tpng'")
 
-        a_cmd = self.N * max(v_closing, 1.0) * np.cross(omega_los_cmd, u_ref) * terminal_taper
+        a_cmd = self.N * max(v_closing, 1.0) * np.cross(omega_los, u_ref)
 
         if target_accel is not None:
             a_t = np.asarray(target_accel, dtype=np.float64)
             a_target_perp = a_t - float(np.dot(a_t, u_r)) * u_r
-            a_cmd = a_cmd + 0.5 * self.N * a_target_perp * terminal_taper
+            a_cmd = a_cmd + 0.5 * self.N * a_target_perp
 
         a_cmd = self._clip_accel(a_cmd)
         return a_cmd, omega_los, v_closing
@@ -181,9 +172,7 @@ class GuidanceController3D:
         target_los_vec: Sequence[float],
     ) -> Tuple[float, np.ndarray, np.ndarray]:
         """Convert acceleration command to ``(thrust_des, omega_des, R_des)`` via SO(3) attitude control."""
-        a = np.asarray(a_cmd, dtype=np.float64).copy()
-        # Prevent quadrotor negative-G inversion (keep net upward thrust > 0)
-        a[2] = max(a[2], self.min_vertical_accel)
+        a = np.asarray(a_cmd, dtype=np.float64)
         r_self = np.asarray(self_rot_world, dtype=np.float64)
         los = np.asarray(target_los_vec, dtype=np.float64)
 
