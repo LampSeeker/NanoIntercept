@@ -47,6 +47,16 @@ Windows, Unreal Engine 5.8, Visual Studio C++ 게임 개발 도구가 필요합�
 
 [시드별 기록](unreal/SkyCarrier/Tests/policies/formation/holdout-episodes.csv) · [학습 곡선 데이터](unreal/SkyCarrier/Tests/policies/formation/resilient-train.csv) · [판정 기준과 한계](unreal/SkyCarrier/README.md#통신-단절과-복구)
 
+## 대형 선택과 자리 배정
+
+`-FormationLab -FormationChoice`는 네 대가 세 관측 구역을 지나는 별도 39초 코스입니다. `1`은 규칙, `2`는 무작위 초기화 후 강화학습, `3`은 모방 후 강화학습입니다. 같은 하위 비행 제어기를 사용하고, 구간마다 V자·일렬·횡렬과 기체별 자리를 함께 선택합니다.
+
+```powershell
+.\Start-SkyCarrier.cmd -FormationLab -FormationChoice
+```
+
+[실험 방법과 교범 적용 범위](unreal/SkyCarrier/Tests/FormationChoice.md) · [브라우저 재생과 학습 곡선](unreal/SkyCarrier/Tests/policies/choice/replay.html) · [새 시드 평가](unreal/SkyCarrier/Tests/policies/choice/summary.csv)
+
 ## 테스트와 재학습
 
 다음 명령은 저장소 루트 기준입니다. C++ 회귀 테스트에는 Visual Studio와 Unreal의 Eigen 헤더가 필요합니다. 편대 학습기와 재생 보고서 생성에는 Visual Studio C++와 Python 3이 필요합니다.
