@@ -1,0 +1,6 @@
+@echo off
+cd /d "%~dp0"
+echo [1/2] PX4 + Gazebo + ROS2 Docker 컨테이너 빌드 및 실행 중...
+docker compose -f compose.px4.yaml up -d --build
+echo [2/2] 컨테이너 내부 쉘로 접속합니다...
+docker exec -it cuas_px4_gazebo bash
