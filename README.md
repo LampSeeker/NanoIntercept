@@ -1,49 +1,82 @@
 # TEST_Guidance
 
-`TEST_Guidance/doc`의 심화 기술 명세서(모듈 1~4)를 기반으로 구현한 자율 인식·추적·상태추정·유도 파이프라인 패키지입니다.
+비행 시뮬레이션에서 여러 기체가 대형을 유지하고 장애물을 피하는 과정을 실험합니다. **SkyCarrier**는 Unreal Engine 5.8에서 동작하며, 별도의 C++ 학습기로 정책을 훈련하고 같은 코스를 게임 안에서 재현할 수 있습니다.
 
-## 구성
+[SkyCarrier 설치와 조작](unreal/SkyCarrier/README.md) · [비행 비교 재생](unreal/SkyCarrier/Tests/policies/formation/replay.html) · [평가 데이터](unreal/SkyCarrier/Tests/policies/formation/holdout.csv) · [Python과 C++ 실험](doc/simulation.md)
 
-- `guidance_pipeline/module1_yolo26.py`
-  - `yolo26_postprocess`: NMS 없는 Top-K 후처리 (`(1, 4+C, 8400)` 텐서 지원)
-  - `yolo26_dual_output_postprocess` / `YOLO26ONNXDetector`: 듀얼 헤드 ONNX(`logits`, `pred_boxes`) 추론 지원
-  - `newton_schulz_orthogonalize`, `compute_progloss`, `YOLO26TrainingLossNumpy` (STAL 소형 객체 강제 할당 + ProgLoss)
-- `guidance_pipeline/module2_ocsort_gmc.py`
-  - `MaskedGMCProcessor`: 탐지 객체 마스킹 + Shi-Tomasi + LK 광학흐름 + RANSAC 아핀 변환 추정
-  - `KalmanOCSORTTrack`: 8차원 상태 벡터 `[u, v, a, h, vu, vv, va, vh]`, GMC 상태/공분산 동시 회전, OCM 방향성 비용, ORU 스냅샷 역산 복구
-  - `hungarian_linear_sum_assignment` & `OCSORTTracker`
-- `guidance_pipeline/module3_inekf_kalmannet.py`
-  - `skew`, `exp_se23`, `log_se23`: 해석적 닫힌 형태(Closed-Form) $SE_2(3)$ 리 군 지수/로그 사상
-  - `compensate_shutter_imu_rotation`: 셔터-IMU 타임스탬프 지연 보정
-  - `TargetInEKF`: Bearing-Only + 깊이 보조 우불변 EKF 및 지연 보상 선행 예측
-  - `KalmanNetGainEstimatorNumpy` (+ PyTorch `KalmanNetGainEstimator` 선택 지원)
-- `guidance_pipeline/module4_guidance_3d.py`
-  - `GuidanceController3D`: 3D Vector PNG / TPNG / APN, 비전 각속도 기반 무거리(Range-Free) 유도, ZEM/Time-to-Go 충돌 회피, 추력 벡터링 기반 목표 추력(`T_des`)·목표 각속도(`omega_des`) 변환
-- `guidance_pipeline/pipeline.py`
-  - `AutonomousGuidancePipeline`: 모듈 1~4 통합 폐루프 파이프라인
-- `guidance_pipeline/simulator_6dof.py` & `run_6dof_visual_sim.py`
-  - `Quadrotor6DoF`: 추력(`T_des`)·목표 각속도(`omega_des`) 추종 6-DoF 강체 동역학 + 항력·돌풍
-  - `SyntheticWorldRenderer`: 텍스처 배경/가림 기둥/이동 타깃 3D OpenCV 카메라 렌더링 (`MaskedGMC`·`ORU`·`ZEM 회피` 동시 검증 및 MP4 HUD 녹화)
-- `bench_video_tracking.py`
-  - 실제 영상(`tools/models/bottles.mp4`) + `tools/models/yolo26n.onnx` 기반 모듈 1~4 실시간 파이프라인 벤치마크
-- `sim3d_server.py` & `web/index.html`
-  - Three.js 기반 **실시간 인터랙티브 3D 공간 시뮬레이터** (자유 시점/기체 추적, 3D 기체 자세·시선 벡터·InEKF 추정구·장애물 안전반경·온보드 OpenCV 카메라 POV 동시 표시)
+![통신이 끊긴 같은 코스에서 새 정책은 장애물을 통과하고 기존 정책은 접촉하는 장면](unreal/SkyCarrier/Tests/policies/formation/comparison.png)
 
-## 실행 및 테스트
+## 먼저 비행 기록 보기
+
+저장소를 내려받은 뒤 아래 명령을 루트의 PowerShell에서 실행하면 브라우저에서 두 정책을 같은 시간축으로 비교할 수 있습니다. 재생 파일에는 비행 기록이 포함되어 있어 엔진이나 서버가 필요 없습니다.
 
 ```powershell
-# 0) 인터랙티브 3D 웹 시뮬레이터 실행 (브라우저 자동 열기)
-& ".\.venv\Scripts\python.exe" "TEST_Guidance\sim3d_server.py" --open-browser
-
-# 1) 6-DoF 폐루프 3D 합성 카메라 시뮬레이터 실행 (output/*.mp4 생성)
-& ".\.venv\Scripts\python.exe" "TEST_Guidance\run_6dof_visual_sim.py" --scenario all
-
-# 2) 실제 YOLO26 ONNX + 영상 기반 통합 파이프라인 벤치마크
-& ".\.venv\Scripts\python.exe" "TEST_Guidance\bench_video_tracking.py"
-
-# 3) 경량 점질량 데모 실행
-& ".\.venv\Scripts\python.exe" "TEST_Guidance\demo_simulation.py"
-
-# 4) 단위 및 통합 테스트 실행
-& ".\.venv\Scripts\python.exe" -m unittest discover -s "TEST_Guidance\tests" -v
+Start-Process .\unreal\SkyCarrier\Tests\policies\formation\replay.html
 ```
+
+**통신 단절**과 **통신 복구** 버튼으로 두 구간을 비교해 보세요. 기본 시드 900000에서는 26.5초에 편대 통신이 끊기고 34.9초에 복구됩니다. 41초에는 한 기체가 이탈하고 남은 세 대가 빈자리를 채웁니다.
+
+## Unreal에서 실행하기
+
+Windows, Unreal Engine 5.8, Visual Studio C++ 게임 개발 도구가 필요합니다. 먼저 [설치 안내](unreal/SkyCarrier/README.md#처음-실행하기)에 따라 Cesium 플러그인을 설치하세요. 편대 실험에는 Cesium ion 토큰이 필요 없습니다.
+
+```powershell
+.\Start-SkyCarrier.cmd -FormationLab -FormationOutage
+```
+
+| 키 | 편대 학습장에서 하는 일 |
+|---|---|
+| 5 / 6 | 동일한 통신 단절을 새 정책 / 기존 정책으로 실행 |
+| 7 / 8 / 9 | 새 정책에서 정상 통신 / 경고만 차단 / 전체 차단 비교 |
+| Space / R | 일시정지·재개 / 같은 시드로 재시작 |
+| N / H | 다음 시드 / 기본·확장 조건 전환 |
+
+기본 게임은 `.\Start-SkyCarrier.cmd`로 실행합니다. 편대 실험과 게임의 3계층 학습 모델은 서로 별도로 동작합니다.
+
+## 편대 실험 결과
+
+같은 시드 512개를 기본·확장 조건에서 각각 평가했습니다. 일시 단절 실험에서는 통신 복구 후 평균 상대 위치 오차가 1초 연속 10m 미만이 되어야 재합류로 판정합니다.
+
+| 일시 단절 실험 | 통과 횟수 | 평균 재합류 시간 | 최소 장애물 여유 |
+|---|---:|---:|---:|
+| 기존 협동 정책 | 454 / 1,024 | 2.81초 | −49.52m |
+| 경고 기억과 회피 규칙을 적용한 초기 정책 | 1,024 / 1,024 | 3.01초 | 20.51m |
+| 160세대 중 검증 손실이 가장 낮은 140세대 | 1,024 / 1,024 | 2.71초 | 17.62m |
+
+음수는 장애물과 접촉했음을 뜻합니다. 접촉 후에도 비행을 기록하므로 실패한 코스에도 재합류 시간이 있습니다. 추가 학습으로 재합류가 빨라졌고 최소 여유는 줄었습니다. 이 실험은 고정된 V자 대형에서 편대 전체의 통신이 한 번 끊기는 상황을 다룹니다.
+
+[시드별 기록](unreal/SkyCarrier/Tests/policies/formation/holdout-episodes.csv) · [학습 곡선 데이터](unreal/SkyCarrier/Tests/policies/formation/resilient-train.csv) · [판정 기준과 한계](unreal/SkyCarrier/README.md#통신-단절과-복구)
+
+## 테스트와 재학습
+
+다음 명령은 저장소 루트 기준입니다. C++ 회귀 테스트에는 Visual Studio와 Unreal의 Eigen 헤더가 필요합니다. 편대 학습기와 재생 보고서 생성에는 Visual Studio C++와 Python 3이 필요합니다.
+
+```powershell
+.\unreal\SkyCarrier\Tests\run.cmd
+.\unreal\SkyCarrier\Tests\train_formation.cmd
+```
+
+재학습 결과는 `unreal/SkyCarrier/Intermediate/TrainingFormation/run/`에 저장됩니다. 게임에 포함된 가중치는 자동으로 바뀌지 않습니다.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install numpy opencv-python
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+node --test tests/board_lab.test.cjs
+```
+
+ONNX 모델과 예제 영상은 별도 자료입니다. 파일이 없으면 관련 테스트는 건너뜁니다.
+
+## 다른 실험과 문서
+
+| 경로 | 내용 |
+|---|---|
+| [Python·C++ 시뮬레이션](doc/simulation.md) | 인식, 추적, 상태 추정, 6자유도 시뮬레이션, 계산 시간 비교 |
+| [브라우저 데모](web/sky-carrier/README.md) | React Three Fiber와 Rapier로 만든 독립 실행 예제 |
+| [XIAO ESP32-S3](firmware/xiao_esp32s3/README.md) | 보드 실험과 QEMU 부팅 확인 |
+| [로컬 실행 환경](runtime/README.md) | Docker 실행과 외부 의존성 |
+| [PX4 시뮬레이션](README_PX4_SIM.md) | Gazebo와 ROS 2 연동 환경 |
+
+## 브랜치 운영
+
+개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다. 배포 준비는 `release/*`, 배포된 버전의 긴급 수정은 `hotfix/*`에서 진행합니다. 배포 이력은 `main`에 보관합니다.
