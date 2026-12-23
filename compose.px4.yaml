@@ -1,0 +1,20 @@
+services:
+  px4-sim:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.px4
+    container_name: cuas_px4_gazebo
+    privileged: true
+    network_mode: host
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY}
+      - XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}
+      - QT_X11_NO_MITSHM=1
+      - PX4_GZ_WORLD=default
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - /mnt/wslg:/mnt/wslg:rw
+      - ./:/workspace/project:rw
+    tty: true
+    stdin_open: true

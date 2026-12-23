@@ -10,3 +10,19 @@ build/
 .DS_Store
 Thumbs.db
 output/
+
+# Machine-local settings, credentials and build products
+.vscode/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules/
+*.zip
+
+# Local research material, screen captures and personal drafts
+/reference/
+/problem/
+/PORTFOLIO_NOTION.md
+/tools/models/

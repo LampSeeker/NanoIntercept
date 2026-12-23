@@ -1,0 +1,34 @@
+name: test-guidance-lab
+services:
+  sim:
+    image: test-guidance-lab:local
+    build: ./runtime
+    gpus: all
+    command: python sim3d_server.py --host 0.0.0.0 --port 8766
+    ports: ["127.0.0.1:8767:8766"]
+    volumes:
+      - .:/workspace/TEST_Guidance:ro
+      - ./output:/workspace/TEST_Guidance/output
+      - ../tools/models:/workspace/tools/models:ro
+      - ../spear-spatial-rag/node_modules/three:/workspace/spear-spatial-rag/node_modules/three:ro
+      - runs:/runs
+    environment:
+      MLFLOW_TRACKING_URI: file:///runs
+      PYTHONPATH: /workspace/TEST_Guidance
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8766/api/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  mlflow:
+    image: test-guidance-lab:local
+    command: mlflow ui --host 0.0.0.0 --port 5000 --backend-store-uri file:///runs --workers 1
+    ports: ["127.0.0.1:5051:5000"]
+    volumes: ["runs:/runs"]
+  gazebo:
+    image: px4io/px4-sitl-gazebo:v1.18.0
+    entrypoint: ["gz", "sim"]
+    command: ["-s", "-r", "empty.sdf"]
+    network_mode: none
+volumes:
+  runs:
