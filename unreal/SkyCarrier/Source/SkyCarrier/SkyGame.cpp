@@ -528,7 +528,46 @@ void ASkyHUD::DrawHUD()
 		const float S = Canvas->ClipY / 1080;
 		const auto& C = Lab->Course;
 		const FLinearColor Mint(.12f,1,.78f), Amber(1,.65f,.12f), White = FLinearColor::White;
-		if (Lab->bTeam)
+		if (Lab->bTerrain)
+		{
+			using namespace formation::terrain;
+			const auto& M=Lab->Terrain;
+			const TCHAR* Names[] = {TEXT("학습한 정책"),TEXT("규칙"),TEXT("고도 고정")};
+			const TCHAR* Phase = Lab->Finished() ? (M.success(C) ? TEXT("임무 완료") : TEXT("미통과")) :
+				M.leg==3 ? TEXT("복귀 비행") : M.blackout(C.tick) ? TEXT("통신 단절") :
+				M.leg==1 ? TEXT("센서 고장 후 측량") : TEXT("구역 측량");
+			DrawRect(FLinearColor(.005f,.025f,.06f,.88f),30*S,30*S,620*S,207*S);
+			Label(FString::Printf(TEXT("SURVEY 3D   /   %s   ·   %s   #%u"),Names[Lab->Pilot],Lab->bStress ? TEXT("확장") : TEXT("기본"),Lab->Seed),50*S,42*S,18,Mint);
+			Label(FString::Printf(TEXT("%s   %.1f / 124 s%s"),Phase,C.time(),Lab->bFrozen ? TEXT(" Ⅱ") : TEXT("")),50*S,74*S,24,White);
+			Label(FString::Printf(TEXT("관측 %d / 90     평균 품질 %.2f     복귀 %d / 4"),M.observed,M.observed ? M.data/M.observed : 0.,M.returned),50*S,120*S,18,White);
+			Label(FString::Printf(TEXT("최소 여유   기둥 %.0f m   지면 %.0f m   기체 %.0f m"),C.tick ? C.stats.clear : 0.,C.tick ? M.ground : 0.,C.tick ? C.stats.gap : 0.),50*S,151*S,17,C.tick && !M.safe(C) ? Amber : White);
+			const FString Event=M.failed<0 ? TEXT("카메라 4대 정상") : FString::Printf(TEXT("%c 카메라 고장    ·    인수 기체 %c"),'A'+M.failed,M.replacement<0 ? '-' : 'A'+M.replacement);
+			Label(Event,50*S,183*S,17,M.failed<0 ? Mint : Amber);
+			DrawRect(Mint,30*S,234*S,float(620*C.tick)/formation::team::Finish*S,3*S);
+			// The points of this leg: hollow until a camera has crossed them.
+			for (int32 I=M.leg*Lanes*Markers; M.leg<Legs && I<(M.leg+1)*Lanes*Markers; ++I)
+			{
+				const auto& Point=M.markers[I];
+				const auto P=Project(Lab->WorldPoint({C.speed*Mission::station(M.leg,I%Markers),Point.y,Point.ground+2}));
+				if (P.Z<=0) { continue; }
+				DrawRect(Point.quality>0 ? Mint : White,P.X-4*S,P.Y-4*S,8*S,8*S);
+				if (Point.quality<=0) { DrawRect(FLinearColor(.02f,.03f,.03f),P.X-2*S,P.Y-2*S,4*S,4*S); }
+			}
+			for (int32 I=0; M.leg<Legs && I<formation::Count; ++I)
+			{
+				const auto& A=M.agents[I];
+				if (A.role<0 || !A.camera) { continue; }
+				const auto& At=C.craft[I].pos;
+				const double Reach=(At.z-M.terrain(C,At.x,At.y))*A.lens;
+				const auto Foot=[&](double Side){ return Project(Lab->WorldPoint({At.x,At.y+Side,M.terrain(C,At.x,At.y+Side)+1})); };
+				const auto V=Project(Lab->WorldPoint(At)), L=Foot(-Reach), R=Foot(Reach);
+				const FLinearColor Beam(.12f,1,.78f,.55f);
+				DrawLine(V.X,V.Y,L.X,L.Y,Beam,1.5f*S);
+				DrawLine(V.X,V.Y,R.X,R.Y,Beam,1.5f*S);
+				DrawLine(L.X,L.Y,R.X,R.Y,Mint,2.5f*S);
+			}
+		}
+		else if (Lab->bTeam)
 		{
 			const auto& M=Lab->Team;
 			const TCHAR* Names[] = {TEXT("분산 배정"),TEXT("배정 고정"),TEXT("메시지 차단")};
@@ -595,7 +634,14 @@ void ASkyHUD::DrawHUD()
 			DrawLine(V.X,V.Y,T.X,T.Y,FLinearColor(1,1,1,.4f),1);
 			DrawLine(T.X-7*S,T.Y,T.X+7*S,T.Y,White,1.5f);
 			DrawLine(T.X,T.Y-7*S,T.X,T.Y+7*S,White,1.5f);
-			if (Lab->bTeam)
+			if (Lab->bTerrain)
+			{
+				const auto& A=Lab->Terrain.agents[I];
+				const TCHAR* Roles[]={TEXT("대기"),TEXT("좌측"),TEXT("중앙"),TEXT("우측")};
+				const auto RoleLabel=Lab->Terrain.leg==3 ? TEXT("복귀") : !A.camera ? TEXT("고장") : Roles[A.role+1];
+				Label(FString::Printf(TEXT("%c  %s  %.0f m"),'A'+I,RoleLabel,Plane.pos.z-Lab->Terrain.terrain(C,Plane.pos.x,Plane.pos.y)),V.X,V.Y-44*S,17,A.camera ? Mint : Amber,true);
+			}
+			else if (Lab->bTeam)
 			{
 				const auto& A=Lab->Team.agents[I];
 				const TCHAR* Roles[]={TEXT("대기"),TEXT("좌측"),TEXT("중앙"),TEXT("우측")};
@@ -605,7 +651,7 @@ void ASkyHUD::DrawHUD()
 			else { Label(FString::Printf(TEXT("%c"),'A'+I),V.X,V.Y-43*S,18,Ink,true); }
 		}
 		DrawRect(FLinearColor(.005f,.025f,.06f,.8f),0,Canvas->ClipY-56*S,Canvas->ClipX,56*S);
-		const TCHAR* Keys = Lab->bTeam ? TEXT("1 분산 배정    2 배정 고정    3 메시지 차단") :
+		const TCHAR* Keys = Lab->bTerrain ? TEXT("1 학습한 정책    2 규칙    3 고도 고정") : Lab->bTeam ? TEXT("1 분산 배정    2 배정 고정    3 메시지 차단") :
 			Lab->bChoice ? TEXT("1 규칙    2 무작위 초기화    3 모방 후 강화학습") :
 			TEXT("1~4 기존 정책    5 새 정책 단절    6 기존 단절    7 정상    8 경고 차단    9 전체 차단");
 		Label(FString(Keys)+TEXT("    |    Space 정지    R 재시작    N 다음    H 난이도"),Canvas->ClipX/2,Canvas->ClipY-41*S,17,White,true);

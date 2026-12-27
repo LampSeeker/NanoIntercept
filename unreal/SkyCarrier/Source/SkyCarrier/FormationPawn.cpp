@@ -1,8 +1,12 @@
 #include "FormationPawn.h"
 #include "FormationPolicy.h"
 #include "SurveyTeamPolicy.h"
+#include "SurveyTerrainPolicy.h"
 #include "Camera/CameraComponent.h"
+#include "Components/DynamicMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/MeshNormals.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
@@ -50,19 +54,48 @@ AFormationPawn::AFormationPawn()
 		}
 		Towers.Add(Tower);
 	}
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Soil(TEXT("/Game/Materials/M_Land"));
+	Land = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("Land"));
+	Land->SetupAttachment(View);
+	Land->SetAbsolute(true,true,true);
+	Land->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Land->SetMaterial(0,Soil.Object);
+}
+
+/** The relief the drones measure, from the same function the flight uses. */
+void AFormationPawn::Raise()
+{
+	constexpr int32 Rows = 380, Columns = 41;
+	const double Length = Course.speed*(36+formation::terrain::Slope);
+	UE::Geometry::FDynamicMesh3 Mesh;
+	for (int32 I=0; I<Rows; ++I) for (int32 J=0; J<Columns; ++J)
+	{
+		const double X = Length*I/(Rows-1), Y = -350+700.*J/(Columns-1);
+		Mesh.AppendVertex(FVector3d(WorldPoint({X,Y,Terrain.terrain(Course,X,Y)})));
+	}
+	for (int32 I=0; I+1<Rows; ++I) for (int32 J=0; J+1<Columns; ++J)
+	{
+		const int32 A = I*Columns+J, B = A+Columns;
+		Mesh.AppendTriangle(A,A+1,B+1);
+		Mesh.AppendTriangle(A,B+1,B);
+	}
+	Mesh.EnableAttributes();
+	UE::Geometry::FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(),false);
+	Land->SetMesh(MoveTemp(Mesh));
 }
 
 FVector AFormationPawn::WorldPoint(const flight::Vec& P) const
 {
-	return FVector(P.x,P.y,P.z+800)*100;
+	return FVector(P.x,P.y,P.z+(bTerrain ? -2 : 800))*100; // flat land lies just under the sea
 }
 
 void AFormationPawn::BeginPlay()
 {
 	Super::BeginPlay();
-	bTeam = FParse::Param(FCommandLine::Get(),TEXT("SurveyTeam"));
-	bChoice = !bTeam && FParse::Param(FCommandLine::Get(),TEXT("FormationChoice"));
-	if (bTeam) { Seed = 160000; }
+	bTerrain = FParse::Param(FCommandLine::Get(),TEXT("SurveyTerrain"));
+	bTeam = !bTerrain && FParse::Param(FCommandLine::Get(),TEXT("SurveyTeam"));
+	bChoice = !bTerrain && !bTeam && FParse::Param(FCommandLine::Get(),TEXT("FormationChoice"));
+	if (bTeam || bTerrain) { Seed = 160000; }
 	if (bChoice) { Seed = 90000; }
 	FParse::Value(FCommandLine::Get(),TEXT("FormationSeed="),Seed);
 	bStress = FParse::Param(FCommandLine::Get(),TEXT("FormationStress"));
@@ -96,6 +129,7 @@ void AFormationPawn::Restart()
 		}
 	}
 	if (bChoice) { Survey.reset(Course,Seed,bStress); }
+	if (bTerrain) { Terrain.reset(Course,Seed,bStress); Raise(); }
 	Accumulator = 0;
 	bFrozen = false;
 	for (int32 I=0; I<Towers.Num(); ++I)
@@ -103,6 +137,13 @@ void AFormationPawn::Restart()
 		Towers[I]->SetVisibility(!bChoice,true);
 		if (bChoice) { continue; }
 		const auto& O = Course.towers[I];
+		if (bTerrain)
+		{
+			const double Top = Terrain.tops[I];
+			Towers[I]->SetWorldLocation(WorldPoint({O.pos.x,O.pos.y,Top/2}));
+			Towers[I]->SetWorldScale3D(FVector(2*O.radius,2*O.radius,Top));
+			continue;
+		}
 		Towers[I]->SetWorldLocation(WorldPoint(O.pos)-FVector(0,0,38000));
 		Towers[I]->SetWorldScale3D(FVector(2*O.radius,2*O.radius,840));
 	}
@@ -122,9 +163,10 @@ void AFormationPawn::Tick(float DeltaSeconds)
 		for (int32 I=0; I<UE_ARRAY_COUNT(Keys); ++I)
 		{
 			if (!PC->WasInputKeyJustPressed(Keys[I])) { continue; }
-			if (bTeam && I<3) { ProtocolIndex=I; Restart(); }
+			if (bTerrain && I<3) { Pilot=I; Restart(); }
+			else if (bTeam && I<3) { ProtocolIndex=I; Restart(); }
 			else if (bChoice && I<3) { Selector=I; Restart(); }
-			else if (!bTeam && !bChoice) { ModeIndex=I; Restart(); }
+			else if (!bTerrain && !bTeam && !bChoice) { ModeIndex=I; Restart(); }
 		}
 	}
 	if (bFrozen || Finished()) { return; }
@@ -132,9 +174,12 @@ void AFormationPawn::Tick(float DeltaSeconds)
 	const auto& Weights = formation::trained((ModeIndex == 4 || ModeIndex >= 6) ? formation::Mode::Outage :
 		ModeIndex == 1 ? formation::Mode::Solo : formation::Mode::Shared);
 	Accumulator += FMath::Min(double(DeltaSeconds),.25);
+	using formation::terrain::Brain;
+	static const Brain Pilots[] = {{Brain::Kind::Network,formation::terrain::trainedNet},Brain::rule(),{Brain::Kind::High}};
 	while (Accumulator >= formation::Dt && !Finished())
 	{
-		if (bTeam)
+		if (bTerrain) { Terrain.advance(Course,Pilots[Pilot]); }
+		else if (bTeam)
 		{
 			Team.advance(Course,formation::team::trainedActor,static_cast<formation::team::Protocol>(ProtocolIndex));
 		}
@@ -158,7 +203,12 @@ void AFormationPawn::Tick(float DeltaSeconds)
 		Accumulator -= formation::Dt;
 	}
 	Refresh();
-	if (bTeam && Finished())
+	if (bTerrain && Finished())
+	{
+		UE_LOG(LogTemp,Display,TEXT("SURVEY_TERRAIN seed %u pilot %d pass %d measured %d quality %.4f returned %d clearance %.2f ground %.2f"),
+			Seed,Pilot,Terrain.success(Course),Terrain.observed,Terrain.data/formation::team::Total,Terrain.returned,Course.stats.clear,Terrain.ground);
+	}
+	else if (bTeam && Finished())
 	{
 		UE_LOG(LogTemp,Display,TEXT("SURVEY_TEAM seed %u mode %d pass %d measured %d returned %d forward %.3f reversed %lld"),
 			Seed,ProtocolIndex,Team.success(Course),Team.observed,Team.returned,Motion.minForward,Motion.reversing);
@@ -192,6 +242,7 @@ void AFormationPawn::Refresh()
 		++Number;
 	}
 	Target /= Number;
-	const FVector Eye = Target - Axis(Course.forward)*27500 + FVector(0,0,33000);
+	// Low enough to tell the heights apart over relief, from above on the flat courses.
+	const FVector Eye = Target + (bTerrain ? Axis(Course.forward)*-31000 + FVector(0,0,11500) : Axis(Course.forward)*-27500 + FVector(0,0,33000));
 	SetActorLocationAndRotation(Eye,(Target-Eye).Rotation());
 }

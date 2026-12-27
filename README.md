@@ -69,6 +69,18 @@ Windows, Unreal Engine 5.8, Visual Studio C++ 게임 개발 도구가 필요합�
 
 [비행 리플레이](unreal/SkyCarrier/Tests/policies/survey/replay.html) · [측량 결과와 비행 모델의 한계](unreal/SkyCarrier/Tests/SurveyTeam.md) · [급감속과 후진 검사](unreal/SkyCarrier/Tests/policies/survey/motion.csv) · [대형 선택 초기화 5회 비교](unreal/SkyCarrier/Tests/policies/choice/seeds.csv)
 
+### 고도까지 고르는 3D 측량
+
+위 코스는 목표 고도가 모두 같아 좌우 구역만 고릅니다. `-SurveyTerrain`은 구역마다 지면 높이와 폭이 다르고 기둥 위로 넘을 수 있는 코스입니다. 드론은 구역과 고도 45·80·125m를 함께 고릅니다.
+
+```powershell
+.\Start-SkyCarrier.cmd -FormationLab -SurveyTerrain
+```
+
+`1` 학습한 정책, `2` 촬영 식을 아는 규칙, `3` 고도 고정을 비교할 수 있습니다. 학습한 정책은 평가 비행 512회를 모두 통과했고 고도 고정보다 촬영 품질이 높았습니다. 규칙보다는 비용이 약 0.7% 높았습니다.
+
+[실험 방법과 한계](unreal/SkyCarrier/Tests/SurveyTerrain.md) · [평가 결과](unreal/SkyCarrier/Tests/policies/terrain/summary.csv)
+
 ## 테스트와 재학습
 
 다음 명령은 저장소 루트 기준입니다. C++ 회귀 테스트에는 Visual Studio와 Unreal의 Eigen 헤더가 필요합니다. 편대 학습기와 재생 보고서 생성에는 Visual Studio C++와 Python 3이 필요합니다.

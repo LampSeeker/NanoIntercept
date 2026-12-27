@@ -147,6 +147,22 @@ bool FFormationTest::RunTest(const FString&)
 	TestFalse("course has no carrier", bool(TActorIterator<ACarrier>(Lab->GetWorld())));
 	TestFalse("course has no combat drones", bool(TActorIterator<ADrone>(Lab->GetWorld())));
 	Lab->Restart();
+	if (Lab->bTerrain)
+	{
+		for (const auto& [Time,Name] : {TPair<double,const TCHAR*>(9.4,TEXT("terrain_first")),{17,TEXT("terrain_climb")},{21.4,TEXT("terrain_handover")},{33.4,TEXT("terrain_blackout")}})
+		{
+			Until(this,TEXT("survey over relief"),75,[Lab,T=Time] { return Lab->Course.time() >= T; });
+			Shot(Name);
+		}
+		Until(this,TEXT("survey return"),180,[Lab] { return Lab->Finished(); });
+		Do([this,Lab]
+		{
+			const auto& M = Lab->Terrain;
+			TestTrue("camera task reassigned",M.failed>=0 && M.replacement>=0 && M.failed!=M.replacement);
+			TestTrue("coverage, clearance and return",M.success(Lab->Course));
+		});
+		return true;
+	}
 	if (Lab->bTeam)
 	{
 		Until(this,TEXT("replacement"),75,[Lab] { return Lab->Course.time() >= 20.5; });
