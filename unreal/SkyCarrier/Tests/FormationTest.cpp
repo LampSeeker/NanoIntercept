@@ -1,6 +1,7 @@
 #include "../Source/SkyCarrier/FormationPolicy.h"
 #include "../Source/SkyCarrier/FormationChoice.h"
 #include "../Source/SkyCarrier/SurveyTeamPolicy.h"
+#include "../Source/SkyCarrier/SurveyTerrainPolicy.h"
 #include <cassert>
 #include <cstdio>
 
@@ -45,6 +46,60 @@ static void checkSurveyTeam()
 	m.reset(silent,160000,false);
 	while (!m.done(silent)) { m.advance(silent,trainedActor,Protocol::Silent); }
 	assert(m.sent==0);
+}
+
+static void checkSurveyTerrain()
+{
+	using namespace formation::terrain;
+	// The gradient the trainer follows is the slope of the score.
+	Net w=trainedNet, grad{};
+	const View in={.3,-1.2,1,.4,.9,-.5,1.1,-2,.7,0};
+	score(w,in,1,&grad);
+	for (size_t i=0;i<w.size();i+=7)
+	{
+		Net up=w, down=w;
+		up[i]+=1e-5; down[i]-=1e-5;
+		assert(std::abs((score(up,in)-score(down,in))/2e-5-grad[i])<1e-6);
+	}
+	// A mast ends at its top.
+	const Obstacle mast{{0,0,0},10};
+	assert(Mission::clearance({0,0,50},mast,80)<0 && Mission::clearance({0,0,100},mast,80)==20-Radius);
+	assert(Mission::clearance({30,0,50},mast,80)==20-Radius);
+	int used[Heights]{};
+	for (const bool hard : {false,true}) for (unsigned seed=160000;seed<160012;++seed)
+	{
+		Course c(seed,hard);
+		Mission m;
+		m.reset(c,seed,hard);
+		flight::MotionAudit audit;
+		c.pilot.audit=&audit;
+		double high=-1e9, low=1e9;
+		const Brain brain{Brain::Kind::Network,trainedNet};
+		while (!m.done(c))
+		{
+			m.advance(c,brain);
+			if (c.tick==12*Hz+1) { assert(m.replacement>=0 && m.replacement!=m.failed && m.agents[m.replacement].role==m.lostLane); }
+			if (c.tick<36*Hz && c.tick%(12*Hz)==1) for (const auto& a:m.agents) if (a.camera && a.role>=0) { ++used[a.level]; }
+			if (c.tick<36*Hz) for (const auto& p:c.craft) { high=std::max(high,p.pos.z); low=std::min(low,p.pos.z); }
+		}
+		assert(m.success(c) && high-low>60);
+		assert(audit.minForward>0 && !audit.flipped && !audit.invalid && audit.maxStepDegrees<1);
+	}
+	assert(used[0] && used[1] && used[2]);
+	// Cutting the radio in the third leg freezes the lanes, not the heights.
+	Course c(160000);
+	Mission m;
+	m.reset(c,160000,false);
+	while (c.tick<24*Hz) { m.advance(c,Brain::rule()); }
+	const auto before=m.agents;
+	const int sent=m.sent;
+	m.advance(c,Brain::rule());
+	assert(m.sent==sent);
+	for (int i=0;i<Count;++i) { assert(before[i].role==m.agents[i].role); }
+	Course fixed(160000);
+	m.reset(fixed,160000,false);
+	while (!m.done(fixed)) { m.advance(fixed,Brain::rule(),Protocol::Frozen); }
+	assert(m.replacement<0 && !m.success(fixed));
 }
 
 static void checkChoices()
@@ -121,6 +176,7 @@ int main()
 {
 	checkChoices();
 	checkSurveyTeam();
+	checkSurveyTerrain();
 	const auto& shared = trained(Mode::Shared);
 	const auto& solo = trained(Mode::Solo);
 	const auto& resilient = trained(Mode::Outage);

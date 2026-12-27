@@ -4,8 +4,10 @@
 #include "GameFramework/Pawn.h"
 #include "FormationChoice.h"
 #include "SurveyTeam.h"
+#include "SurveyTerrain.h"
 #include "FormationPawn.generated.h"
 
+class UDynamicMeshComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -22,10 +24,13 @@ public:
 	formation::team::Mission Team;
 	flight::MotionAudit Motion;
 	bool bTeam = false;
+	formation::terrain::Mission Terrain;
+	bool bTerrain = false;
+	int32 Pilot = 0; // of the survey over relief: network, rule, one height
 	int32 ProtocolIndex = 0;
 	bool bChoice = false;
 	int32 Selector = 2;
-	bool Finished() const { return bTeam ? Team.done(Course) : bChoice ? Survey.done(Course) : Course.done(); }
+	bool Finished() const { return bTerrain ? Terrain.done(Course) : bTeam ? Team.done(Course) : bChoice ? Survey.done(Course) : Course.done(); }
 	unsigned Seed = 900000;
 	int32 ModeIndex = 0;
 	bool bStress = false, bFrozen = false;
@@ -35,6 +40,8 @@ public:
 private:
 	double Accumulator = 0;
 	void Refresh();
+	void Raise();
+	UPROPERTY() TObjectPtr<UDynamicMeshComponent> Land;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Planes;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Towers;
 };
