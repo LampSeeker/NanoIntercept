@@ -2,6 +2,9 @@
 #include <array>
 #include <span>
 #include "precision.hpp"
+#include "guidance_3d_core.hpp"
+#include "inekf_core.hpp"
+#include "ocsort_core.hpp"
 #include <cstring>
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
@@ -49,11 +52,53 @@ static void board_link() {
     }
 }
 
+static void guidance_core_smoke() {
+    using namespace guidance::core;
+    // Construct after app_main() starts so FreeRTOS FPU context is active on ESP32-S3.
+    static OCSORTCore tracker;
+    static TargetInEKFCore ekf;
+    static GuidanceController3DCore ctrl;
+    tracker.reset();
+    ekf.reset();
+
+    const std::array<Detection2DCore, 1> dets{{
+        {330.0f, 240.0f, 15.0f, 15.0f, 0.9f, 0}
+    }};
+    std::array<TrackOutputCore, kMaxTracks> out_tracks{};
+    const std::size_t n_trk = tracker.update(dets, out_tracks, nullptr);
+
+    Vec3r est_pos = Vec3r::Zero();
+    Vec3r est_vel = Vec3r::Zero();
+    if (n_trk > 0) {
+        ekf.update(Vec2r(out_tracks[0].cx, out_tracks[0].cy), out_tracks[0].w,
+                   Vec3r::Zero(), Mat3r::Identity(), 0.05f, 0.035f,
+                   nullptr, 0.0f, nullptr, est_pos, est_vel);
+    }
+
+    PursuitResult pr{};
+    const auto st = ctrl.compute_pursuit_accel(
+        Vec3r::Zero(), Vec3r(10.0f, 0.0f, 0.0f), est_pos, est_vel,
+        nullptr, GuidanceMode::VectorPNG, pr);
+
+    std::printf("guidance_core sizes OCSORT=%zu InEKF=%zu Ctrl=%zu\n",
+                sizeof(OCSORTCore), sizeof(TargetInEKFCore), sizeof(GuidanceController3DCore));
+    std::printf("guidance_core smoke tracks=%zu status=%u pos=(%.2f,%.2f,%.2f) a_cmd=(%.2f,%.2f,%.2f)\n",
+                n_trk, static_cast<unsigned>(st),
+                est_pos.x(), est_pos.y(), est_pos.z(),
+                pr.a_cmd.x(), pr.a_cmd.y(), pr.a_cmd.z());
+}
+
 extern "C" void app_main() {
     constexpr std::array values{8, 5, 3};
     static_assert(sum(values) == 16);
     std::printf("XIAO self-test | ESP32-S3 | IDF %s | sum=%d\n",
                 esp_get_idf_version(), sum(values));
+    const auto core_stack_before = uxTaskGetStackHighWaterMark(nullptr);
+    guidance_core_smoke();
+    const auto core_stack_after = uxTaskGetStackHighWaterMark(nullptr);
+    std::printf("guidance_core_stack before_B=%u after_B=%u\n",
+                static_cast<unsigned>(core_stack_before),
+                static_cast<unsigned>(core_stack_after));
     const auto precision_stack_before = uxTaskGetStackHighWaterMark(nullptr);
     precision::run();
     const auto precision_stack_after = uxTaskGetStackHighWaterMark(nullptr);

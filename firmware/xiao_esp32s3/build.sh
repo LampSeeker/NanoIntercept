@@ -8,10 +8,14 @@ fi
 key=$(printf '%s' "$src" | sha256sum | cut -c1-12)
 work="$HOME/.cache/test-guidance/xiao-$key"
 out="$src/build"
-mkdir -p "$work/main" "$out"
+mkdir -p "$work/main/core" "$out"
 cd "$work"
 for f in CMakeLists.txt sdkconfig.defaults main/CMakeLists.txt main/main.cpp main/precision.hpp; do
     cmp -s "$src/$f" "$f" || cp "$src/$f" "$f"
+done
+for f in "$src"/../../src/cpp/core/*.hpp "$src"/../../src/cpp/core/*.cpp; do
+    dst="$work/main/core/$(basename "$f")"
+    cmp -s "$f" "$dst" || cp "$f" "$dst"
 done
 config=$(sha256sum sdkconfig.defaults | cut -c1-12)
 idf.py -DIDF_TARGET=esp32s3 -DSDKCONFIG="$work/sdkconfig.$config" build
