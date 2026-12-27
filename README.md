@@ -33,6 +33,10 @@ Windows, Unreal Engine 5.8, Visual Studio C++ 게임 개발 도구가 필요합�
 
 기본 게임은 `.\Start-SkyCarrier.cmd`로 실행합니다. 편대 실험과 게임의 3계층 학습 모델은 서로 별도로 동작합니다.
 
+**서울 상공 단일 모함 방어**는 `Start-SkyCarrier-Hierarchy.cmd`로 시작합니다. 첫 웨이브가 자동으로 등장하고 모함이 출격을 판단합니다. 다음 웨이브는 `T`로 호출합니다. [계층형 학습과 실행 방법](unreal/SkyCarrier/README.md#단일-모함-방어와-계층형-학습)
+
+두 모함을 비교하는 실험은 `Start-SkyCarrier-Hierarchy.cmd -Duel`로 실행합니다. 기존 Fleet 모드는 `Start-SkyCarrier-Fleet.cmd`로 실행합니다. [1대1 항모전](unreal/SkyCarrier/README.md#1대1-항모전)
+
 ## 편대 실험 결과
 
 같은 시드 512개를 기본·확장 조건에서 각각 평가했습니다. 일시 단절 실험에서는 통신 복구 후 평균 상대 위치 오차가 1초 연속 10m 미만이 되어야 재합류로 판정합니다.
