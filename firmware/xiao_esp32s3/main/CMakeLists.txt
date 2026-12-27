@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.cpp" "core/guidance_3d_core.cpp" "core/inekf_core.cpp" "core/ocsort_core.cpp"
+    SRCS "main.cpp" "core/guidance_3d_core.cpp" "core/inekf_core.cpp" "core/ocsort_core.cpp" "core/vision_uart_parser.cpp"
     INCLUDE_DIRS "." "core" "/usr/include/eigen3"
     PRIV_REQUIRES esp_system heap esp_driver_uart
 )

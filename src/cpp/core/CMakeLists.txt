@@ -7,6 +7,7 @@ add_library(guidance_core STATIC
     guidance_3d_core.cpp
     inekf_core.cpp
     ocsort_core.cpp
+    vision_uart_parser.cpp
 )
 
 target_compile_features(guidance_core PUBLIC cxx_std_20)
