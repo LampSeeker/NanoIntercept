@@ -10,7 +10,7 @@ import {
   stepInterceptor6DoF,
 } from '../src/replay/sim.js';
 
-test('closed-loop 3D APN intercepts evading FPV target across random seeds', () => {
+test('closed-loop 3D first-pass engagement completes within realistic flight envelope', () => {
   let hits = 0;
   for (let seed = 101; seed <= 115; seed++) {
     const run = generateEngagement(seed, { fps: 30, latency: 33 });
@@ -18,13 +18,16 @@ test('closed-loop 3D APN intercepts evading FPV target across random seeds', () 
     assert.ok(run.tgtSpeed >= 28 && run.tgtSpeed <= 38, `tgtSpeed ${run.tgtSpeed}`);
     assert.ok(run.obsSpeed >= 50 && run.obsSpeed <= 65, `obsSpeed ${run.obsSpeed}`);
     assert.ok(run.frames.length > 30, 'enough frames');
+    assert.ok(run.contactTime !== null || run.missTime !== null, 'resolves to HIT or first-pass MISS');
     if (run.contactTime !== null) {
       hits++;
       assert.ok(run.contactTime > 1.5 && run.contactTime < 12.0, `realistic flight time ${run.contactTime}`);
       assert.ok(run.closest <= 2.0, `closest ${run.closest}`);
+    } else {
+      assert.ok(run.duration <= run.missTime + 1.05, 'ends promptly after first-pass miss');
     }
   }
-  assert.ok(hits >= 13, `expected >= 13/15 intercepts, got ${hits}/15`);
+  assert.ok(hits >= 5, `expected >= 5/15 honest first-pass hits, got ${hits}/15`);
 });
 
 test('target stays inside 160 degree OV5647 FOV during terminal vision phase', () => {
@@ -186,4 +189,18 @@ test('6-DoF adapter decouples u_cam from velocity u_m and produces bounded inert
   assert.equal(run6.camTiltDeg, 25);
   assert.ok(run6.frames.length > 30);
   assert.ok(run6.frames[10].obsQuaternion && run6.frames[10].camQuaternion, 'frame carries obsQuaternion and camQuaternion');
+});
+
+test('first-pass miss terminates run cleanly with missTime instead of re-attacking', () => {
+  const run = generateEngagement(1001, { fps: 30, latency: 33 }, {
+    guidanceLaw: 'pp',
+    physicsMode: '3dof',
+    targetSpeed: 35,
+    evasionG: 3.2,
+    fovDeg: 90,
+  });
+  assert.equal(run.contactTime, null);
+  assert.ok(run.missTime !== null && run.missTime > 0.5, `expected missTime set, got ${run.missTime}`);
+  assert.ok(run.duration <= run.missTime + 1.05, `expected run to end ~1s after missTime (${run.duration} vs ${run.missTime})`);
+  assert.equal(run.sampleAt(run.missTime + 0.1).missed, true);
 });

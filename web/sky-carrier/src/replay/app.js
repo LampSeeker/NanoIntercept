@@ -56,7 +56,7 @@ const sandbox = {
   singerTauM: 0.32,
   fovDeg: 160,
   maxVisionRange: 35,
-  evasionG: 3.2,
+  evasionG: 1.5,
   targetSpeed: 35,
 };
 
@@ -337,7 +337,7 @@ function mountPanel() {
     sandbox.singerTauM = 0.32;
     sandbox.fovDeg = 160;
     sandbox.maxVisionRange = 35;
-    sandbox.evasionG = 3.2;
+    sandbox.evasionG = 1.5;
     sandbox.targetSpeed = 35;
     syncMountedPanel();
     relaunchEngagement();

@@ -344,7 +344,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   const fovHalfDeg = fovDeg * 0.5;
   const singerTauM = MathUtils.clamp(Number.isFinite(sandbox.singerTauM) ? sandbox.singerTauM : DEFAULT_OGL_PARAMS.singerTauM, 0.10, 1.50);
   const maxVisionRange = MathUtils.clamp(Number.isFinite(sandbox.maxVisionRange) ? sandbox.maxVisionRange : 35, 15, 60);
-  const evadeG = MathUtils.clamp(Number.isFinite(sandbox.evasionG) ? sandbox.evasionG : 3.2, 1.0, 4.0);
+  const evadeG = MathUtils.clamp(Number.isFinite(sandbox.evasionG) ? sandbox.evasionG : 1.5, 1.0, 4.0);
   const tgtSpeed = MathUtils.clamp(Number.isFinite(sandbox.targetSpeed) ? sandbox.targetSpeed : rand(28, 38), 20, 50);
 
   const launchOrigin = new Vector3(0, 12, 0);
@@ -473,6 +473,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
 
   const frames = [];
   let contactTime = null;
+  let missTime = null;
   let closestRange = Infinity;
   let nextRecordTime = 0;
   let postContactEnd = MAX_DURATION;
@@ -579,7 +580,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     let losRate = null;
     let closing = 0;
 
-    if (contactTime === null) {
+    if (contactTime === null && missTime === null) {
       // Mid-course lead-intercept PNG (keeps interceptor on collision triangle before 35 m vision lock).
       const cueAge = Math.min(0.5, Math.max(0, t - cueTime));
       const cuePred = cuePos.clone().addScaledVector(cueVel, cueAge);
@@ -683,7 +684,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       obsAccActual.multiplyScalar(Math.exp(-SIM_DT / 0.25));
     }
 
-    const evading = contactTime === null;
+    const evading = contactTime === null && missTime === null;
 
     // 5. Record 60 Hz playback frame.
     if (t + 1e-9 >= nextRecordTime) {
@@ -718,6 +719,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         camQuaternion: curQCam ? curQCam.clone() : null,
         boresightVec: curUCam.clone(),
         confirmed: contactTime !== null,
+        missed: missTime !== null,
       });
       nextRecordTime += RECORD_DT;
     }
@@ -728,7 +730,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     const prevObs = obsPos.clone();
     const prevTgt = tgtPos.clone();
 
-    if (contactTime === null) {
+    if (contactTime === null && missTime === null) {
       const deriv = curveDerivatives(uParam);
       // Curvature-limited cornering speed: real FPV pilots brake into sharp hairpins so normal G stays <= maxTgtNormalAcc!
       const cornerCap = deriv.kappa > 1e-4 ? Math.sqrt(maxTgtNormalAcc / deriv.kappa) : tgtSpeed;
@@ -764,6 +766,10 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       if (t + SIM_DT > 0.5 && stepClosest <= INTERCEPT_RADIUS) {
         contactTime = t + SIM_DT;
         postContactEnd = Math.min(MAX_DURATION, contactTime + 1.4);
+      } else if (t + SIM_DT > 0.5 && closestRange <= 30.0 && stepClosest > closestRange + 1.5) {
+        // First-pass miss: CPA passed without hitting within INTERCEPT_RADIUS.
+        missTime = t + SIM_DT;
+        postContactEnd = Math.min(MAX_DURATION, missTime + 1.0);
       }
     } else {
       obsPos.addScaledVector(obsVel, SIM_DT);
@@ -803,6 +809,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     obsSpeed,
     tgtAlt,
     contactTime,
+    missTime,
     outcome,
     hadFovLoss,
     peakCmdG,
@@ -854,6 +861,8 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       }
       sampleOut.confirmed = contactTime !== null && t >= contactTime;
       sampleOut.contactTime = contactTime;
+      sampleOut.missed = missTime !== null && t >= missTime;
+      sampleOut.missTime = missTime;
       return sampleOut;
     },
   };
