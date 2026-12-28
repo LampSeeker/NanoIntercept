@@ -296,7 +296,7 @@ function syncMountedPanel() {
     const el = get(id);
     if (el) el.disabled = imported || !workerReady;
   }
-  setText('reset-params', imported ? 'OPEN BENCH' : 'RESET');
+  setText('reset-params', imported ? '벤치 열기' : '기본값');
   syncBenchSummary();
 }
 
