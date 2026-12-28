@@ -65,6 +65,7 @@ struct PipelineRuntime {
     int locked_track_id = -1;
     std::uint32_t prev_timestamp_ms = 0;
     bool has_prev_ts = false;
+    guidance::core::Vec3r prev_a_cmd = guidance::core::Vec3r::Zero();
 
     void reset() noexcept {
         tracker.reset();
@@ -73,6 +74,7 @@ struct PipelineRuntime {
         locked_track_id = -1;
         prev_timestamp_ms = 0;
         has_prev_ts = false;
+        prev_a_cmd = guidance::core::Vec3r::Zero();
     }
 
     int64_t process_frame(const guidance::core::ParsedDetectionFrame& frame) {
@@ -130,7 +132,10 @@ struct PipelineRuntime {
                        nullptr, 0.0f, nullptr, est_pos, est_vel);
             st = ctrl.compute_pursuit_accel(
                 Vec3r::Zero(), Vec3r(10.0f, 0.0f, 0.0f), est_pos, est_vel,
-                nullptr, GuidanceMode::VectorPNG, pr);
+                nullptr, GuidanceMode::OglSingerFov, pr, &prev_a_cmd, nullptr);
+            if (st == GuidanceStatus::Ok) {
+                prev_a_cmd = pr.a_cmd;
+            }
         }
 
         const int64_t elapsed_us = esp_timer_get_time() - t0_us;
@@ -215,7 +220,8 @@ static void board_and_vision_loop(PipelineRuntime& rt) {
             }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(5));
+        constexpr TickType_t poll_delay = pdMS_TO_TICKS(5);
+        vTaskDelay(poll_delay > 0 ? poll_delay : 1);
     }
 }
 

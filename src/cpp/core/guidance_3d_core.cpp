@@ -5,8 +5,33 @@
 
 namespace guidance::core {
 
+namespace {
+
+[[nodiscard]] Real smoothstep_unit(Real x) noexcept {
+    const Real c = std::clamp(x, Real(0.0), Real(1.0));
+    return c * c * (Real(3.0) - Real(2.0) * c);
+}
+
+} // namespace
+
 Vec3r vee_map(const Mat3r& m) noexcept {
     return {m(2, 1), m(0, 2), m(1, 0)};
+}
+
+PropagatedTargetState propagate_target_state(
+    const Vec3r& det_pos,
+    const Vec3r& det_vel,
+    const Vec3r* det_accel,
+    Real latency_sec,
+    Real max_latency_sec
+) noexcept {
+    const Real dt_max = std::max(max_latency_sec, Real(0.0));
+    const Real dt = std::clamp(latency_sec, Real(0.0), dt_max);
+    PropagatedTargetState out{};
+    out.accel = (det_accel != nullptr) ? *det_accel : Vec3r::Zero();
+    out.pos = det_pos + det_vel * dt + Real(0.5) * out.accel * (dt * dt);
+    out.vel = det_vel + out.accel * dt;
+    return out;
 }
 
 GuidanceController3DCore::GuidanceController3DCore(
@@ -20,12 +45,51 @@ GuidanceController3DCore::GuidanceController3DCore(
       min_effective_range_(min_effective_range),
       min_vertical_accel_(min_vertical_accel) {}
 
+void GuidanceController3DCore::set_ogl_params(const OglSingerFovParams& params) noexcept {
+    ogl_ = params;
+}
+
+const OglSingerFovParams& GuidanceController3DCore::ogl_params() const noexcept {
+    return ogl_;
+}
+
 Vec3r GuidanceController3DCore::clip_accel(const Vec3r& a_cmd) const noexcept {
     const Real accel_norm = a_cmd.norm();
     if (accel_norm > a_max_ && accel_norm > Real(1e-9)) {
         return (a_cmd / accel_norm) * a_max_;
     }
     return a_cmd;
+}
+
+Vec3r GuidanceController3DCore::apply_fov_barrier(
+    const Vec3r& a_base,
+    const Vec3r& u_r,
+    const Vec3r& u_cam
+) const noexcept {
+    const Real theta_max = std::max(ogl_.fov_half_angle_rad, Real(1e-3));
+    const Real theta_on = theta_max * std::clamp(ogl_.fov_deadzone_ratio, Real(0.0), Real(0.99));
+    const Real cos_theta = std::clamp(u_cam.dot(u_r), Real(-1.0), Real(1.0));
+    if (cos_theta >= std::cos(theta_on)) {
+        return clip_accel(a_base);
+    }
+
+    const Real theta = std::acos(cos_theta);
+    const Real denom = std::max(theta_max - theta_on, Real(1e-4));
+    const Real eta = std::clamp((theta - theta_on) / denom, Real(0.0), Real(1.0));
+
+    const Vec3r pull_raw = u_r - u_r.dot(u_cam) * u_cam;
+    const Real pull_norm_sq = pull_raw.squaredNorm();
+    // Guard against collinear 0/180 deg singularity so no zero-vector/NaN propagates.
+    if (pull_norm_sq < Real(1e-8)) {
+        return clip_accel(a_base);
+    }
+
+    const Vec3r d_hat_pull = pull_raw / std::sqrt(pull_norm_sq);
+    const Real req_inward = ogl_.fov_barrier_gain * a_max_ - a_base.dot(d_hat_pull);
+    if (req_inward <= Real(0.0)) {
+        return clip_accel(a_base);
+    }
+    return clip_accel(a_base + (eta * eta * req_inward) * d_hat_pull);
 }
 
 GuidanceStatus GuidanceController3DCore::compute_pursuit_accel(
@@ -35,7 +99,9 @@ GuidanceStatus GuidanceController3DCore::compute_pursuit_accel(
     const Vec3r& v_tgt,
     const Vec3r* target_accel,
     GuidanceMode mode,
-    PursuitResult& out
+    PursuitResult& out,
+    const Vec3r* self_accel,
+    const Vec3r* self_boresight
 ) const noexcept {
     const Vec3r r_vec = p_tgt - p_self;
     const Real dist = std::max(r_vec.norm(), Real(1e-3));
@@ -48,6 +114,68 @@ GuidanceStatus GuidanceController3DCore::compute_pursuit_accel(
     const Real eff_dist = std::max(dist, min_effective_range_);
     const Vec3r omega_los_cmd = r_vec.cross(v_rel) / (eff_dist * eff_dist);
     const Real terminal_taper = std::min(Real(1.0), dist / std::max(min_effective_range_, Real(1e-3)));
+
+    if (mode == GuidanceMode::OglSingerFov) {
+        const Real self_speed = v_self.norm();
+        const Vec3r u_m = (self_speed > Real(1e-3)) ? Vec3r(v_self / self_speed) : u_r;
+
+        Vec3r u_cam = u_m;
+        if (self_boresight != nullptr) {
+            const Real b_norm_sq = self_boresight->squaredNorm();
+            if (b_norm_sq > Real(1e-8)) {
+                u_cam = (*self_boresight) / std::sqrt(b_norm_sq);
+            }
+        }
+
+        const Real v_closing_eff = std::max({v_closing, Real(1.0), ogl_.closing_floor_ratio * self_speed});
+        const Real t_go = dist / v_closing_eff;
+
+        const Real t_go_min = std::max(ogl_.t_go_min, Real(1e-3));
+        const Real tau = ogl_.autopilot_tau;
+        Real gamma_clamped = Real(1.0);
+        Real k_lag = Real(0.0);
+        Real s_blend = Real(0.0);
+
+        if (tau > Real(1e-4)) {
+            const Real x_min = std::max(t_go_min / tau, Real(1.5));
+            const Real x_eval = std::max(t_go / tau, x_min);
+            const Real e1 = std::exp(-x_eval);
+            const Real e2 = e1 * e1;
+            const Real g_x = e1 + x_eval - Real(1.0);
+            const Real x2 = x_eval * x_eval;
+            const Real x3 = x2 * x_eval;
+            const Real num = Real(2.0) * x2 * g_x;
+            const Real den = Real(2.0) * x3 + Real(3.0) + Real(6.0) * x_eval
+                - Real(6.0) * x2 - Real(12.0) * x_eval * e1 - Real(3.0) * e2;
+            if (den > Real(1e-6)) {
+                gamma_clamped = std::clamp(num / den, Real(1.0), std::max(ogl_.max_gain_mult, Real(1.0)));
+                k_lag = g_x / x2;
+            }
+            s_blend = smoothstep_unit((t_go - Real(0.25) * t_go_min) / (Real(0.75) * t_go_min));
+        }
+
+        const Real n_eff = N_ * (Real(1.0) + s_blend * (gamma_clamped - Real(1.0)));
+        Vec3r a_raw = n_eff * v_closing_eff * omega_los_cmd.cross(u_m);
+
+        if (self_accel != nullptr && s_blend > Real(0.0) && k_lag > Real(0.0)) {
+            const Vec3r a_m_perp = (*self_accel) - self_accel->dot(u_m) * u_m;
+            a_raw -= (s_blend * n_eff * k_lag) * a_m_perp;
+        }
+        if (target_accel != nullptr) {
+            const Vec3r& a_t = *target_accel;
+            const Vec3r a_target_perp = a_t - a_t.dot(u_r) * u_r;
+            const Real singer_decay = (ogl_.singer_tau_m > Real(1e-4))
+                ? std::exp(-t_go / ogl_.singer_tau_m)
+                : Real(0.0);
+            a_raw += (Real(0.5) * n_eff * singer_decay) * a_target_perp;
+        }
+
+        const Vec3r a_0 = (a_raw - a_raw.dot(u_m) * u_m) * terminal_taper;
+        out.a_cmd = apply_fov_barrier(a_0, u_r, u_cam);
+        out.omega_los = omega_los;
+        out.v_closing = v_closing;
+        return GuidanceStatus::Ok;
+    }
 
     Vec3r u_ref;
     if (mode == GuidanceMode::TPNG) {

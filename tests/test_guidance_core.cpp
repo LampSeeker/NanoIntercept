@@ -222,6 +222,146 @@ void print_parity_sample() {
                 sizeof(OCSORTCore), sizeof(TargetInEKFCore), sizeof(GuidanceController3DCore));
 }
 
+void test_propagate_target_state_2nd_order_and_clamp() {
+    const Vec3r p(Real(10.0), Real(2.0), Real(-5.0));
+    const Vec3r v(Real(20.0), Real(-4.0), Real(3.0));
+    const Vec3r a(Real(2.0), Real(6.0), Real(-4.0));
+    const auto st = propagate_target_state(p, v, &a, Real(0.033));
+    const Real dt = Real(0.033);
+    assert((st.pos - (p + v * dt + Real(0.5) * a * dt * dt)).norm() < Real(1e-4));
+    assert((st.vel - (v + a * dt)).norm() < Real(1e-4));
+    assert((st.accel - a).norm() < Real(1e-6));
+
+    // Clamp excessive latency to max_latency_sec (0.20s) and negative to 0.
+    const auto st_hi = propagate_target_state(p, v, &a, Real(5.0), Real(0.20));
+    const Real dt_max = Real(0.20);
+    assert((st_hi.pos - (p + v * dt_max + Real(0.5) * a * dt_max * dt_max)).norm() < Real(1e-4));
+    const auto st_lo = propagate_target_state(p, v, nullptr, Real(-1.0));
+    assert((st_lo.pos - p).norm() < Real(1e-6));
+    assert(st_lo.accel.norm() < Real(1e-6));
+}
+
+void test_ogl_singer_fov_terminal_stability_and_singer_decay() {
+    const Real a_max = Real(14.0 * 9.81);
+    GuidanceController3DCore ctrl(Real(4.2), a_max, Real(1.2), Real(6.0), Real(0.25), Real(-6.0));
+    OglSingerFovParams params{};
+    params.autopilot_tau = Real(0.055);
+    params.t_go_min = Real(0.12);
+    params.max_gain_mult = Real(1.85);
+    params.singer_tau_m = Real(0.32);
+    params.fov_half_angle_rad = Real(80.0 * 3.14159265358979323846 / 180.0);
+    params.fov_deadzone_ratio = Real(0.80);
+    params.fov_barrier_gain = Real(0.75);
+    params.closing_floor_ratio = Real(0.50);
+    ctrl.set_ogl_params(params);
+
+    // Very small t_go / distance must remain finite and bounded (no 0/0 cancellation).
+    PursuitResult pr{};
+    assert(ctrl.compute_pursuit_accel(
+        Vec3r::Zero(), Vec3r(Real(0.0), Real(0.0), Real(-60.0)),
+        Vec3r(Real(0.3), Real(0.1), Real(-0.4)), Vec3r(Real(10.0), Real(0.0), Real(30.0)),
+        nullptr, GuidanceMode::OglSingerFov, pr) == GuidanceStatus::Ok);
+    assert(pr.a_cmd.allFinite() && pr.a_cmd.norm() <= a_max + Real(1e-3));
+
+    // Singer decay: larger tau_m keeps more target acceleration feedforward than smaller tau_m.
+    const Vec3r p_self(Real(0.0), Real(0.0), Real(0.0));
+    const Vec3r v_self(Real(0.0), Real(0.0), Real(-60.0));
+    const Vec3r p_tgt(Real(0.0), Real(0.0), Real(-45.0));
+    const Vec3r v_tgt(Real(0.0), Real(0.0), Real(30.0));
+    const Vec3r a_tgt(Real(30.0), Real(0.0), Real(0.0));
+
+    params.singer_tau_m = Real(0.10);
+    ctrl.set_ogl_params(params);
+    PursuitResult pr_fast{};
+    assert(ctrl.compute_pursuit_accel(p_self, v_self, p_tgt, v_tgt, &a_tgt, GuidanceMode::OglSingerFov, pr_fast) == GuidanceStatus::Ok);
+
+    params.singer_tau_m = Real(2.0);
+    ctrl.set_ogl_params(params);
+    PursuitResult pr_slow{};
+    assert(ctrl.compute_pursuit_accel(p_self, v_self, p_tgt, v_tgt, &a_tgt, GuidanceMode::OglSingerFov, pr_slow) == GuidanceStatus::Ok);
+    assert(pr_slow.a_cmd.x() > pr_fast.a_cmd.x() + Real(1.0));
+}
+
+void test_ogl_fov_deadzone_collinear_and_fallbacks() {
+    const Real a_max = Real(14.0 * 9.81);
+    GuidanceController3DCore ctrl(Real(4.2), a_max, Real(1.2), Real(6.0), Real(0.25), Real(-6.0));
+    OglSingerFovParams params{};
+    ctrl.set_ogl_params(params);
+
+    const Vec3r a_zero = Vec3r::Zero();
+    const Vec3r u_cam(Real(0.0), Real(0.0), Real(-1.0));
+
+    // Inside 80% deadzone (60 deg <= 64 deg): zero barrier interference.
+    const Real th_in = Real(60.0 * 3.14159265358979323846 / 180.0);
+    const Vec3r u_in(std::sin(th_in), Real(0.0), -std::cos(th_in));
+    assert(ctrl.apply_fov_barrier(a_zero, u_in, u_cam).norm() < Real(1e-6));
+
+    // Beyond 80% deadzone (76 deg > 64 deg): pulls toward target (+X direction).
+    const Real th_out = Real(76.0 * 3.14159265358979323846 / 180.0);
+    const Vec3r u_out(std::sin(th_out), Real(0.0), -std::cos(th_out));
+    const Vec3r a_pulled = ctrl.apply_fov_barrier(a_zero, u_out, u_cam);
+    assert(a_pulled.allFinite() && a_pulled.x() > Real(10.0));
+
+    // Guard 1: collinear 180 deg behind camera (norm_sq < 1e-8) -> no NaN, returns a_base.
+    const Vec3r u_back(Real(0.0), Real(0.0), Real(1.0));
+    const Vec3r a_base(Real(3.0), Real(-2.0), Real(0.0));
+    const Vec3r a_collinear = ctrl.apply_fov_barrier(a_base, u_back, u_cam);
+    assert(a_collinear.allFinite());
+    assert((a_collinear - a_base).norm() < Real(1e-5));
+
+    // Guard 2: self_boresight == nullptr && ||v_m|| < 1e-3 falls back to u_r; self_accel == nullptr -> a_{m,perp} = 0.
+    PursuitResult pr_stop{};
+    assert(ctrl.compute_pursuit_accel(
+        Vec3r::Zero(), Vec3r::Zero(),
+        Vec3r(Real(10.0), Real(2.0), Real(-20.0)), Vec3r(Real(0.0), Real(5.0), Real(10.0)),
+        nullptr, GuidanceMode::OglSingerFov, pr_stop, nullptr, nullptr) == GuidanceStatus::Ok);
+    assert(pr_stop.a_cmd.allFinite());
+    assert(pr_stop.a_cmd.norm() <= a_max + Real(1e-3));
+}
+
+void print_ogl_cross_validation_cases() {
+    const Real a_max = Real(14.0 * 9.81);
+    GuidanceController3DCore ctrl(Real(4.2), a_max, Real(1.2), Real(6.0), Real(0.25), Real(-6.0));
+    OglSingerFovParams params{};
+    ctrl.set_ogl_params(params);
+
+    // Case 1: Nominal maneuvering engagement (inside deadzone)
+    const Vec3r p_m1(Real(0.0), Real(12.0), Real(0.0));
+    const Vec3r v_m1(Real(2.0), Real(4.0), Real(-59.8));
+    const Vec3r a_m1(Real(10.0), Real(-8.0), Real(0.0));
+    const Vec3r p_d1(Real(4.5), Real(18.0), Real(-28.0));
+    const Vec3r v_d1(Real(-14.0), Real(5.0), Real(28.0));
+    const Vec3r a_d1(Real(22.0), Real(-12.0), Real(3.0));
+    const auto prop1 = propagate_target_state(p_d1, v_d1, &a_d1, Real(0.033));
+    PursuitResult pr1{};
+    assert(ctrl.compute_pursuit_accel(p_m1, v_m1, prop1.pos, prop1.vel, &prop1.accel,
+        GuidanceMode::OglSingerFov, pr1, &a_m1, nullptr) == GuidanceStatus::Ok);
+    std::printf("OGL_XVAL1 %.7f %.7f %.7f\n",
+                static_cast<double>(pr1.a_cmd.x()), static_cast<double>(pr1.a_cmd.y()), static_cast<double>(pr1.a_cmd.z()));
+
+    // Case 2: Near FOV edge (75 deg off boresight) with explicit boresight & self_accel
+    const Vec3r v_m2(Real(0.0), Real(0.0), Real(-60.0));
+    const Vec3r bore2(Real(0.0), Real(0.0), Real(-1.0));
+    const Vec3r p_t2(Real(14.4888874), Real(0.0), Real(-3.8822857)); // ~75 deg off -Z, 15m
+    const Vec3r v_t2(Real(12.0), Real(-3.0), Real(10.0));
+    const Vec3r a_t2(Real(-8.0), Real(5.0), Real(0.0));
+    const Vec3r a_m2(Real(-25.0), Real(4.0), Real(0.0));
+    PursuitResult pr2{};
+    assert(ctrl.compute_pursuit_accel(Vec3r::Zero(), v_m2, p_t2, v_t2, &a_t2,
+        GuidanceMode::OglSingerFov, pr2, &a_m2, &bore2) == GuidanceStatus::Ok);
+    std::printf("OGL_XVAL2 %.7f %.7f %.7f\n",
+                static_cast<double>(pr2.a_cmd.x()), static_cast<double>(pr2.a_cmd.y()), static_cast<double>(pr2.a_cmd.z()));
+
+    // Case 3: Collinear 180 deg behind boresight
+    const Vec3r p_t3(Real(0.0), Real(0.0), Real(10.0));
+    const Vec3r v_t3(Real(0.0), Real(0.0), Real(-10.0));
+    PursuitResult pr3{};
+    assert(ctrl.compute_pursuit_accel(Vec3r::Zero(), v_m2, p_t3, v_t3, nullptr,
+        GuidanceMode::OglSingerFov, pr3, nullptr, &bore2) == GuidanceStatus::Ok);
+    std::printf("OGL_XVAL3 %.7f %.7f %.7f\n",
+                static_cast<double>(pr3.a_cmd.x()), static_cast<double>(pr3.a_cmd.y()), static_cast<double>(pr3.a_cmd.z()));
+}
+
 } // namespace
 
 int main() {
@@ -235,7 +375,11 @@ int main() {
     test_ocsort_applies_external_affine();
     test_ocsort_pool_exhaustion();
     test_ocsort_ring_buffer_wraparound_and_oru();
+    test_propagate_target_state_2nd_order_and_clamp();
+    test_ogl_singer_fov_terminal_stability_and_singer_decay();
+    test_ogl_fov_deadzone_collinear_and_fallbacks();
     print_parity_sample();
+    print_ogl_cross_validation_cases();
     std::printf("PASS guidance_core all (%s)\n", std::is_same_v<Real, float> ? "float" : "double");
     return 0;
 }
