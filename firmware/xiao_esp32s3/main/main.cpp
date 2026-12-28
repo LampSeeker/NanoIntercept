@@ -54,7 +54,19 @@ static void init_vision_uart() {
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1, 1024, 0, 0, nullptr, 0));
 }
 
+// Gravity-compensated inertial ownship acceleration state for FC / MAVLink integration.
+struct OwnshipState {
+    guidance::core::Vec3r world_accel = guidance::core::Vec3r::Zero(); // [m/s^2], gravity removed
+    bool has_valid_imu = false;
+    guidance::core::Real imu_age_sec = 0.0f;
+};
+
 struct PipelineRuntime {
+    static constexpr guidance::core::Real kImuMaxAgeSec = 0.05f;
+    static constexpr guidance::core::Real kImuLpfCutoffHz = 25.0f;
+    static constexpr guidance::core::Real kImuLpfTau =
+        1.0f / (2.0f * 3.14159265358979323846f * kImuLpfCutoffHz);
+
     guidance::core::OCSORTCore tracker;
     guidance::core::TargetInEKFCore ekf;
     guidance::core::GuidanceController3DCore ctrl;
@@ -66,6 +78,10 @@ struct PipelineRuntime {
     std::uint32_t prev_timestamp_ms = 0;
     bool has_prev_ts = false;
     guidance::core::Vec3r prev_a_cmd = guidance::core::Vec3r::Zero();
+    guidance::core::Vec3r est_a_m = guidance::core::Vec3r::Zero();
+    guidance::core::Vec3r filtered_imu_accel = guidance::core::Vec3r::Zero();
+    bool has_imu_lpf_state = false;
+    OwnshipState ownship{};
 
     void reset() noexcept {
         tracker.reset();
@@ -75,6 +91,31 @@ struct PipelineRuntime {
         prev_timestamp_ms = 0;
         has_prev_ts = false;
         prev_a_cmd = guidance::core::Vec3r::Zero();
+        est_a_m = guidance::core::Vec3r::Zero();
+        filtered_imu_accel = guidance::core::Vec3r::Zero();
+        has_imu_lpf_state = false;
+        ownship = OwnshipState{};
+    }
+
+    guidance::core::Vec3r update_self_accel_feedback(guidance::core::Real dt) noexcept {
+        using guidance::core::Real;
+        const Real tau = ctrl.ogl_params().autopilot_tau;
+        const Real alpha_obs = (tau > Real(1e-4)) ? (dt / (tau + dt)) : Real(1.0);
+        // Always advance the 1st-order lag observer so IMU timeout fallback is bumpless.
+        est_a_m += alpha_obs * (prev_a_cmd - est_a_m);
+
+        if (ownship.has_valid_imu && ownship.imu_age_sec >= Real(0.0) && ownship.imu_age_sec <= kImuMaxAgeSec) {
+            const Real alpha_lpf = dt / (kImuLpfTau + dt);
+            if (!has_imu_lpf_state) {
+                filtered_imu_accel = ownship.world_accel;
+                has_imu_lpf_state = true;
+            } else {
+                filtered_imu_accel += alpha_lpf * (ownship.world_accel - filtered_imu_accel);
+            }
+            return filtered_imu_accel;
+        }
+        has_imu_lpf_state = false;
+        return est_a_m;
     }
 
     int64_t process_frame(const guidance::core::ParsedDetectionFrame& frame) {
@@ -130,9 +171,10 @@ struct PipelineRuntime {
             ekf.update(Vec2r(tgt.cx, tgt.cy), tgt.w,
                        Vec3r::Zero(), Mat3r::Identity(), dt, 0.035f,
                        nullptr, 0.0f, nullptr, est_pos, est_vel);
+            const Vec3r self_accel = update_self_accel_feedback(dt);
             st = ctrl.compute_pursuit_accel(
                 Vec3r::Zero(), Vec3r(10.0f, 0.0f, 0.0f), est_pos, est_vel,
-                nullptr, GuidanceMode::OglSingerFov, pr, &prev_a_cmd, nullptr);
+                nullptr, GuidanceMode::OglSingerFov, pr, &self_accel, nullptr);
             if (st == GuidanceStatus::Ok) {
                 prev_a_cmd = pr.a_cmd;
             }
