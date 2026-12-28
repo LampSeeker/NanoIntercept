@@ -175,6 +175,13 @@ button:disabled { opacity: 0.45; cursor: default; }
   font-size: 10px;
 }
 .parameter output { color: var(--fg); }
+.param-desc {
+  grid-column: 1 / -1;
+  color: #6b7687;
+  font-size: 9.5px;
+  line-height: 1.25;
+  margin-top: 1px;
+}
 .parameter input[type="range"] {
   grid-column: 1 / -1;
   width: 100%;
