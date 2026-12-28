@@ -264,7 +264,11 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   let nextRecordTime = 0;
   let postContactEnd = MAX_DURATION;
 
-  const maxObsAccel = 19.5 * G;
+  const maxObsAccel = 14.0 * G;
+  const autopilotTau = 0.055; // 1st-order airframe/actuator lag [s]
+  const obsAccActual = new Vector3();
+  const obsAccCue = new Vector3();
+  let lockStartTime = null;
   const tgtAcc = new Vector3();
   const evadeModes = ['zigzag_3d', 'switchback_dive', 'corkscrew_weave'];
   const evadeMode = evadeModes[Math.floor(rng() * evadeModes.length)];
@@ -316,11 +320,11 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
           clampVecLength(rawVel, 60);
           prevEstVel.copy(estTargetVel);
           if (estTargetVel.lengthSq() < 1e-3) estTargetVel.copy(rawVel);
-          else estTargetVel.lerp(rawVel, 0.68);
+          else estTargetVel.lerp(rawVel, 0.45);
 
           const rawAcc = new Vector3().subVectors(estTargetVel, prevEstVel).divideScalar(dtEst);
-          clampVecLength(rawAcc, 7.0 * G);
-          estTargetAcc.lerp(rawAcc, 0.5);
+          clampVecLength(rawAcc, 4.5 * G);
+          estTargetAcc.lerp(rawAcc, 0.22);
         }
       } else {
         estTargetVel.copy(cueVel);
@@ -340,13 +344,30 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         .addScaledVector(estTargetAcc, 0.5 * age * age);
     }
 
-    // 4. Two-phase interceptor guidance.
-    let obsAcc = new Vector3();
+    // 4. Two-phase interceptor guidance with smooth handover & 1st-order autopilot lag.
+    const obsAccCmd = new Vector3();
     let losRate = null;
     let closing = 0;
 
     if (contactTime === null) {
+      // Mid-course lead-intercept PNG (keeps interceptor on collision triangle before 35 m vision lock).
+      const cueAge = Math.min(0.5, Math.max(0, t - cueTime));
+      const cuePred = cuePos.clone().addScaledVector(cueVel, cueAge);
+      const rCue = new Vector3().subVectors(cuePred, obsPos);
+      const distCue = Math.max(rCue.length(), 1.0);
+      const uCue = rCue.clone().divideScalar(distCue);
+      const vRelCue = new Vector3().subVectors(cueVel, obsVel);
+      const closingCue = -vRelCue.dot(uCue);
+      const omegaCue = new Vector3().crossVectors(rCue, vRelCue).divideScalar(distCue * distCue);
+      const vCloseCue = Math.max(closingCue, obsSpeed * 0.72);
+      const perpCue = uCue.clone().addScaledVector(obsAxis, -uCue.dot(obsAxis));
+      obsAccCue.copy(new Vector3().crossVectors(omegaCue, obsAxis).multiplyScalar(4.2 * vCloseCue))
+        .addScaledVector(perpCue, 14.0);
+      obsAccCue.addScaledVector(obsAxis, -obsAccCue.dot(obsAxis));
+      clampVecLength(obsAccCue, maxObsAccel * 0.85);
+
       if (insideFov && predictedPos) {
+        if (lockStartTime === null) lockStartTime = t;
         const rVec = new Vector3().subVectors(predictedPos, obsPos);
         const dist = Math.max(rVec.length(), 0.25);
         const uR = rVec.clone().divideScalar(dist);
@@ -355,46 +376,44 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         const omegaLos = new Vector3().crossVectors(rVec, vRel).divideScalar(dist * dist);
         losRate = omegaLos.length();
 
-        const vClosingEff = Math.max(closing, obsSpeed * 0.7);
+        const vClosingEff = Math.max(closing, obsSpeed * 0.75);
         const perpErr = uR.clone().addScaledVector(obsAxis, -uR.dot(obsAxis));
 
         if (guidanceLaw === 'pp') {
-          obsAcc.copy(perpErr).multiplyScalar(navConstant * obsSpeed * 0.75);
+          obsAccCmd.copy(perpErr).multiplyScalar(navConstant * obsSpeed * 0.65);
         } else if (guidanceLaw === 'png') {
-          obsAcc.copy(new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(navConstant * vClosingEff));
+          obsAccCmd.copy(new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(navConstant * vClosingEff));
         } else {
+          // Pure 3D Augmented PNG + small boresight hold term.
           const aPng = new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(navConstant * vClosingEff);
           const aTgtPerp = estTargetAcc.clone().addScaledVector(uR, -estTargetAcc.dot(uR));
-          obsAcc.copy(aPng)
+          obsAccCmd.copy(aPng)
             .addScaledVector(aTgtPerp, 0.5 * navConstant)
-            .addScaledVector(perpErr, 56.0);
+            .addScaledVector(perpErr, 12.0);
         }
-        obsAcc.addScaledVector(obsAxis, -obsAcc.dot(obsAxis));
-        clampVecLength(obsAcc, maxObsAccel);
+        // Smooth 0.20 s blend from mid-course cue to terminal vision guidance.
+        const blend = MathUtils.smoothstep((t - lockStartTime) / 0.20, 0, 1);
+        obsAccCmd.lerp(obsAccCue, 1 - blend);
+        obsAccCmd.addScaledVector(obsAxis, -obsAccCmd.dot(obsAxis));
+        clampVecLength(obsAccCmd, maxObsAccel);
       } else {
-        const cueAge = Math.min(0.5, Math.max(0, t - cueTime));
-        const cuePred = cuePos.clone().addScaledVector(cueVel, cueAge);
-        const rVec = new Vector3().subVectors(cuePred, obsPos);
-        const dist = Math.max(rVec.length(), 1.0);
-        const uR = rVec.clone().divideScalar(dist);
-        const vRel = new Vector3().subVectors(cueVel, obsVel);
-        closing = -vRel.dot(uR);
-        const omegaLos = new Vector3().crossVectors(rVec, vRel).divideScalar(dist * dist);
-        const vClosingEff = Math.max(closing, obsSpeed * 0.65);
-        const perpErr = uR.clone().addScaledVector(obsAxis, -uR.dot(obsAxis));
-
-        obsAcc.copy(new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(4.2 * vClosingEff))
-          .addScaledVector(perpErr, 34.0);
-        obsAcc.addScaledVector(obsAxis, -obsAcc.dot(obsAxis));
-        clampVecLength(obsAcc, maxObsAccel * 0.85);
+        lockStartTime = null;
+        closing = closingCue;
+        obsAccCmd.copy(obsAccCue);
       }
+      // 1st-order airframe/actuator response lag prevents instant step-snaps.
+      const lagAlpha = 1 - Math.exp(-SIM_DT / autopilotTau);
+      obsAccActual.lerp(obsAccCmd, lagAlpha);
+      clampVecLength(obsAccActual, maxObsAccel);
+    } else {
+      obsAccActual.multiplyScalar(Math.exp(-SIM_DT / 0.25));
     }
 
     const evading = contactTime === null;
 
     // 5. Record 60 Hz playback frame.
     if (t + 1e-9 >= nextRecordTime) {
-      const obsLoadVec = obsAcc.clone().add(new Vector3(0, G, 0));
+      const obsLoadVec = obsAccActual.clone().add(new Vector3(0, G, 0));
       const tgtLoadVec = tgtAcc.clone().add(new Vector3(0, G, 0));
       frames.push({
         time: t,
@@ -455,7 +474,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       clampVecLength(tgtAcc, maxTgtNormalAcc * 1.12);
       tgtPos.copy(nextPos);
 
-      obsVel.addScaledVector(obsAcc, SIM_DT);
+      obsVel.addScaledVector(obsAccActual, SIM_DT);
       if (obsVel.lengthSq() > 1e-4) obsVel.setLength(obsSpeed);
       obsPos.addScaledVector(obsVel, SIM_DT);
       if (obsPos.y < 3) {
