@@ -136,32 +136,37 @@ function drawLeader(ctx, cardEl, anchor, strokeColor) {
   const cw = cardEl.offsetWidth, ch = cardEl.offsetHeight;
   const left = parseFloat(cardEl.style.left) || 0;
   const top = parseFloat(cardEl.style.top) || 0;
-  // Connect from the closest edge midpoint of the callout card.
   const cx = Math.max(left, Math.min(left + cw, anchor.x));
   const cy = Math.max(top, Math.min(top + ch, anchor.y));
 
   ctx.save();
   ctx.strokeStyle = strokeColor;
   ctx.fillStyle = strokeColor;
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cx, cy);
-  const mx = (cx + anchor.x) * 0.5;
-  ctx.quadraticCurveTo(mx, cy, anchor.x, anchor.y);
+  ctx.lineTo(anchor.x, anchor.y);
   ctx.stroke();
+
+  // Tiny crisp arrow tip pointing at the unit anchor.
+  const ang = Math.atan2(anchor.y - cy, anchor.x - cx);
+  const len = 6;
   ctx.beginPath();
-  ctx.arc(anchor.x, anchor.y, 2.8, 0, tau);
+  ctx.moveTo(anchor.x, anchor.y);
+  ctx.lineTo(anchor.x - len * Math.cos(ang - 0.42), anchor.y - len * Math.sin(ang - 0.42));
+  ctx.lineTo(anchor.x - len * Math.cos(ang + 0.42), anchor.y - len * Math.sin(ang + 0.42));
+  ctx.closePath();
   ctx.fill();
   ctx.restore();
 }
 
 function placeCard(el, anchor, dx, dy, w, h, enabled) {
   if (!el) return;
-  const cw = el.offsetWidth || 190;
-  const ch = el.offsetHeight || 96;
-  const minX = 14, maxX = w - cw - 14;
-  const minY = 74, maxY = h - ch - 120;
-  if (!enabled || !anchor.visible || w <= 640) {
+  const cw = el.offsetWidth || 130;
+  const ch = el.offsetHeight || 66;
+  const minX = 10, maxX = w - cw - 10;
+  const minY = 38, maxY = h - ch - 44;
+  if (!enabled || !anchor.visible || w <= 560) {
     el.hidden = true;
     return;
   }
@@ -190,20 +195,15 @@ export function createInstruments(scene) {
     }
     ctx.clearRect(0, 0, w, h);
 
-    compass(ctx, w, scene.heading());
-    altitude(ctx, w, h, frame.observer.y);
-
+    // Keep viewport 90%+ clean: no top compass/altitude bars or game banners.
     const outOfAngle = frame.inAngle === false && frame.inRange;
-    const lockColor = outOfAngle ? red : (vision.inside ? green : '#9be8b0');
+    const lockColor = outOfAngle ? red : (vision.inside ? green : '#4ade80');
     byId('viewport').style.setProperty('--lock', lockColor);
 
-    const phaseText = frame.seekerPhase || (vision.inside ? 'VISION LOCK (OV5647)' : 'SEARCHING / INS APPROACH');
-    text('seeker', outOfAngle ? 'SEEKER: OUT OF FOV' : `SEEKER: ${phaseText}`);
-    const splash = frame.confirmed && frame.time < (frame.contactTime ?? contactTime) + 2.0;
-    const missed = !frame.confirmed && frame.runEnded;
-    byId('warning').hidden = (!outOfAngle && !missed) || splash;
-    byId('warning').textContent = missed ? 'OUT OF FOV / MISSED' : `OUT OF FOV (${Math.round(sandbox.fovDeg || 160)}° LIMIT)`;
-    byId('splash').hidden = !splash;
+    const phaseText = frame.seekerPhase || (vision.inside ? 'LOCK' : 'INS');
+    text('seeker', outOfAngle ? 'OUT OF FOV' : phaseText);
+    byId('warning').hidden = true;
+    byId('splash').hidden = true;
     text('hud-range', frame.range.toFixed(1) + ' m');
     text('hud-velocity', frame.closing.toFixed(1) + ' m/s');
     text('hud-angle', vision.angle.toFixed(1) + '°');
@@ -232,48 +232,48 @@ export function createInstruments(scene) {
     const latRounded = Math.round(timing.latency);
     const fovRounded = Math.round(sandbox.fovDeg || 160);
 
-    // Update Interceptor telemetry card rows.
-    const maxRangeRounded = Math.round(sandbox.maxVisionRange || 35);
+    // Compact Tacview monospace telemetry tags (ID / SPD / ALT / RNG / G).
+    const obsState = frame.confirmed ? 'INTCPT' : (outOfAngle ? `FOV ${fovRounded}°` : (vision.inside ? 'LOCK' : 'INS'));
     const obsHtml =
-      `<div class="tag-hdr">INTERCEPTOR <span>(XIAO + VISION AI V2)</span></div>` +
-      `<div class="tag-row"><span>SPD</span><b>${frame.observerSpeed.toFixed(1)} m/s</b></div>` +
-      `<div class="tag-row"><span>RNG</span><b>${frame.range.toFixed(1)} m</b></div>` +
-      `<div class="tag-row"><span>TIME</span><b>${frame.time.toFixed(1)} s</b></div>` +
-      `<div class="tag-row"><span>LOAD</span><b>${frame.observerLoadG.toFixed(1)} G</b></div>` +
-      `<div class="tag-seeker ${outOfAngle ? 'is-alert' : (vision.inside ? '' : 'is-ins')}">${outOfAngle ? `OUT OF FOV (${fovRounded}°)` : phaseText} · ${maxRangeRounded}m</div>`;
+      `<div class="tag-hdr">INT-1 <span>${obsState}</span></div>` +
+      `<div class="tag-meta">SPD ${frame.observerSpeed.toFixed(0)} m/s</div>` +
+      `<div class="tag-meta">ALT ${frame.observer.y.toFixed(0)} m</div>` +
+      `<div class="tag-meta">RNG ${frame.range.toFixed(0)} m</div>` +
+      `<div class="tag-meta">G   ${frame.observerLoadG.toFixed(1)}</div>`;
     if (observerCard && observerCard.dataset.html !== obsHtml) {
       observerCard.dataset.html = obsHtml;
       observerCard.innerHTML = obsHtml;
     }
 
-    // Update Target telemetry card rows.
     const tgtHtml =
-      `<div class="tag-hdr">TARGET <span>(FPV KAMIKAZE)</span></div>` +
-      `<div class="tag-row"><span>SPD</span><b>${frame.subjectSpeed.toFixed(1)} m/s</b></div>` +
-      `<div class="tag-row"><span>ALT</span><b>${frame.subject.y.toFixed(1)} m</b></div>` +
-      `<div class="tag-row"><span>LOAD</span><b>${frame.subjectLoadG.toFixed(1)} G</b></div>` +
-      (frame.evading ? `<div class="tag-seeker is-alert">EVADING: ${String(frame.evadeMode || 'JINK').toUpperCase()}</div>` : '');
+      `<div class="tag-hdr">TGT-1</div>` +
+      `<div class="tag-meta">SPD ${frame.subjectSpeed.toFixed(0)} m/s</div>` +
+      `<div class="tag-meta">ALT ${frame.subject.y.toFixed(0)} m</div>` +
+      `<div class="tag-meta">RNG ${frame.range.toFixed(0)} m</div>` +
+      `<div class="tag-meta">G   ${frame.subjectLoadG.toFixed(1)}</div>`;
     if (targetCard && targetCard.dataset.html !== tgtHtml) {
       targetCard.dataset.html = tgtHtml;
       targetCard.innerHTML = tgtHtml;
     }
 
     const showCards = mode !== 'draw';
-    placeCard(observerCard, obs, -210, -56, w, h, showCards && mode !== 'sensor');
-    placeCard(targetCard, det && det.visible ? det : truth, 54, -48, w, h, showCards);
+    placeCard(observerCard, obs, -165, 16, w, h, showCards && mode !== 'sensor');
+    placeCard(targetCard, det && det.visible ? det : truth, 42, -18, w, h, showCards);
 
-    // Keep cards from overlapping on tight angles.
+    // Simple 2D overlap avoidance so floating labels never collide.
     if (observerCard && targetCard && !observerCard.hidden && !targetCard.hidden) {
       const a = observerCard.getBoundingClientRect();
       const b = targetCard.getBoundingClientRect();
-      const overlap = !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
-      if (overlap) {
-        const shifted = Math.min(h - targetCard.offsetHeight - 120, a.bottom + 12);
-        targetCard.style.top = Math.round(shifted) + 'px';
+      const pad = 8;
+      if (!(a.right + pad < b.left || a.left > b.right + pad || a.bottom + pad < b.top || a.top > b.bottom + pad)) {
+        const down = a.bottom + pad;
+        const up = a.top - targetCard.offsetHeight - pad;
+        const targetTop = (down + targetCard.offsetHeight <= h - 40) ? down : Math.max(38, up);
+        targetCard.style.top = Math.round(targetTop) + 'px';
       }
     }
 
-    drawLeader(ctx, observerCard, obs, yellow);
-    drawLeader(ctx, targetCard, det && det.visible ? det : truth, red);
+    drawLeader(ctx, observerCard, obs, '#4ea8de');
+    drawLeader(ctx, targetCard, det && det.visible ? det : truth, '#e04848');
   };
 }
