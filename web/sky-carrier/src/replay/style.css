@@ -99,14 +99,17 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 /* 1px solid monochrome/flat unit telemetry labels */
 .callout-card {
+  left: 0;
+  top: 0;
   min-width: 114px;
   padding: 4px 6px;
-  background: #06080c;
+  background: rgba(6, 8, 12, 0.90);
   border: 1px solid #3c4654;
   font: 11px/1.32 var(--mono);
   font-variant-numeric: tabular-nums;
   color: #d8dee6;
   white-space: pre;
+  will-change: transform;
 }
 .callout-card.card-interceptor { border-color: var(--blue); }
 .callout-card.card-target { border-color: var(--red); }
@@ -116,6 +119,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   margin-bottom: 1px;
 }
 .callout-card.card-interceptor .tag-hdr { color: #8cb4d2; }
+.callout-card.card-interceptor .tag-hdr span { color: #c9b468; margin-left: 6px; font-weight: 400; }
 .callout-card.card-target .tag-hdr { color: #cc8080; }
 .callout-card .tag-meta {
   color: #dfe5ec;

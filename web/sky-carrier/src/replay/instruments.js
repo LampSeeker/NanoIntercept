@@ -1,5 +1,6 @@
 const blueLine = '#527e9e';
 const redLine = '#9e4b4b';
+const hitColor = '#c9b468';
 const byId = (id) => document.getElementById(id);
 
 function drawGhostReticle(ctx, detPt, truthPt) {
@@ -27,13 +28,35 @@ function drawGhostReticle(ctx, detPt, truthPt) {
   ctx.restore();
 }
 
-function drawLeader(ctx, cardEl, anchor, strokeColor) {
-  if (!cardEl || cardEl.hidden || !anchor.visible) return;
-  const cw = cardEl.offsetWidth, ch = cardEl.offsetHeight;
-  const left = parseFloat(cardEl.style.left) || 0;
-  const top = parseFloat(cardEl.style.top) || 0;
-  const cx = Math.max(left, Math.min(left + cw, anchor.x));
-  const cy = Math.max(top, Math.min(top + ch, anchor.y));
+function drawHitMark(ctx, pt, ageSec) {
+  if (!pt.visible || ageSec < 0 || ageSec > 1.35) return;
+  const alpha = Math.max(0, 1 - ageSec / 1.35);
+  const r = 8 + ageSec * 32;
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
+  ctx.strokeStyle = hitColor;
+  ctx.fillStyle = hitColor;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = 1;
+  // Expanding 1px contact ring (minimal Tacview intercept mark).
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+  // Small crisp cross ticks.
+  ctx.beginPath();
+  ctx.moveTo(-6, 0); ctx.lineTo(6, 0);
+  ctx.moveTo(0, -6); ctx.lineTo(0, 6);
+  ctx.stroke();
+  ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('HIT', 0, -r - 6);
+  ctx.restore();
+}
+
+function drawLeader(ctx, box, anchor, strokeColor) {
+  if (!box || !anchor.visible) return;
+  const cx = Math.max(box.x, Math.min(box.x + box.w, anchor.x));
+  const cy = Math.max(box.y, Math.min(box.y + box.h, anchor.y));
 
   ctx.save();
   ctx.strokeStyle = strokeColor;
@@ -45,23 +68,31 @@ function drawLeader(ctx, cardEl, anchor, strokeColor) {
   ctx.restore();
 }
 
-function placeCard(el, anchor, dx, dy, w, h, enabled) {
-  if (!el) return;
+function computeCardBox(el, anchor, dx, dy, w, h, enabled) {
+  if (!el || !enabled || !anchor.visible || w <= 480) {
+    if (el) el.hidden = true;
+    return null;
+  }
   const cw = el.offsetWidth || 118;
   const ch = el.offsetHeight || 68;
   const minX = 10, maxX = w - cw - 10;
   const minY = 34, maxY = h - ch - 36;
-  if (!enabled || !anchor.visible || w <= 480) {
+  let x = anchor.x + dx;
+  if (x > maxX) x = anchor.x - Math.abs(dx) - cw;
+  x = Math.round(Math.max(minX, Math.min(maxX, x)));
+  const y = Math.round(Math.max(minY, Math.min(maxY, anchor.y + dy - ch * 0.5)));
+  return { x, y, w: cw, h: ch };
+}
+
+function applyCardBox(el, box) {
+  if (!el) return;
+  if (!box) {
     el.hidden = true;
     return;
   }
-  let x = anchor.x + dx;
-  if (x > maxX) x = anchor.x - Math.abs(dx) - cw;
-  x = Math.max(minX, Math.min(maxX, x));
-  const y = Math.max(minY, Math.min(maxY, anchor.y + dy - ch * 0.5));
-  el.style.left = Math.round(x) + 'px';
-  el.style.top = Math.round(y) + 'px';
   el.hidden = false;
+  // GPU-composited translate3d prevents Chromium ghost repaint boxes when cards track fast motion.
+  el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`;
 }
 
 export function createInstruments(scene) {
@@ -84,11 +115,15 @@ export function createInstruments(scene) {
     const obs = scene.project(frame.observer);
     const det = vision.detection ? scene.project(vision.detection) : null;
 
-    if (det && det.visible) drawGhostReticle(ctx, det, truth);
+    if (det && det.visible && !frame.confirmed) drawGhostReticle(ctx, det, truth);
+    if (frame.confirmed && frame.contactTime != null) {
+      drawHitMark(ctx, truth, frame.time - frame.contactTime);
+    }
 
     const padNum = (v, width = 3) => String(Math.round(v)).padStart(width, ' ');
+    const obsState = frame.confirmed ? ' <span>HIT</span>' : '';
     const obsHtml =
-      `<div class="tag-hdr">INTERCEPTOR</div>` +
+      `<div class="tag-hdr">INTERCEPTOR${obsState}</div>` +
       `<div class="tag-meta">SPD ${padNum(frame.observerSpeed)} m/s</div>` +
       `<div class="tag-meta">ALT ${padNum(frame.observer.y)} m</div>` +
       `<div class="tag-meta">RNG ${padNum(frame.range)} m</div>` +
@@ -110,21 +145,23 @@ export function createInstruments(scene) {
     }
 
     const showCards = mode !== 'draw';
-    placeCard(observerCard, obs, -156, 18, w, h, showCards && mode !== 'sensor');
-    placeCard(targetCard, det && det.visible ? det : truth, 38, -20, w, h, showCards);
+    const tgtAnchor = det && det.visible && !frame.confirmed ? det : truth;
+    const obsBox = computeCardBox(observerCard, obs, -156, 18, w, h, showCards && mode !== 'sensor');
+    const tgtBox = computeCardBox(targetCard, tgtAnchor, 38, -20, w, h, showCards);
 
-    if (observerCard && targetCard && !observerCard.hidden && !targetCard.hidden) {
-      const a = observerCard.getBoundingClientRect();
-      const b = targetCard.getBoundingClientRect();
+    if (obsBox && tgtBox) {
       const gap = 8;
-      if (!(a.right + gap < b.left || a.left > b.right + gap || a.bottom + gap < b.top || a.top > b.bottom + gap)) {
-        const down = a.bottom + gap;
-        const up = a.top - targetCard.offsetHeight - gap;
-        targetCard.style.top = Math.round((down + targetCard.offsetHeight <= h - 36) ? down : Math.max(34, up)) + 'px';
+      if (!(obsBox.x + obsBox.w + gap < tgtBox.x || obsBox.x > tgtBox.x + tgtBox.w + gap ||
+            obsBox.y + obsBox.h + gap < tgtBox.y || obsBox.y > tgtBox.y + tgtBox.h + gap)) {
+        const down = obsBox.y + obsBox.h + gap;
+        const up = obsBox.y - tgtBox.h - gap;
+        tgtBox.y = (down + tgtBox.h <= h - 36) ? down : Math.max(34, up);
       }
     }
 
-    drawLeader(ctx, observerCard, obs, blueLine);
-    drawLeader(ctx, targetCard, det && det.visible ? det : truth, redLine);
+    applyCardBox(observerCard, obsBox);
+    applyCardBox(targetCard, tgtBox);
+    drawLeader(ctx, obsBox, obs, frame.confirmed ? hitColor : blueLine);
+    drawLeader(ctx, tgtBox, tgtAnchor, redLine);
   };
 }
