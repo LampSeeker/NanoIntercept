@@ -50,6 +50,8 @@ const benchParams = { confidence: 0.35, weight: 1.0, occlusion: 2.30 };
 const overlays = { paths: true, vector: true, cone: true };
 const sandbox = {
   guidanceLaw: 'ogl_singer_fov',
+  physicsMode: '3dof',
+  camTiltDeg: 25,
   navConstant: 4.2,
   singerTauM: 0.32,
   fovDeg: 160,
@@ -273,11 +275,15 @@ function syncMountedPanel() {
   for (const btn of mountedPanel.querySelectorAll('#guidance-law-group [data-law]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.law === sandbox.guidanceLaw));
   }
+  for (const btn of mountedPanel.querySelectorAll('#physics-mode-group [data-physics]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.physics === sandbox.physicsMode));
+  }
   const setSlider = (id, val, label) => {
     const input = get(id);
     if (input) input.value = val;
     setText(`${id}-value`, label);
   };
+  setSlider('cam-tilt', sandbox.camTiltDeg, `${Math.round(sandbox.camTiltDeg)}°`);
   setSlider('nav-n', sandbox.navConstant, sandbox.navConstant.toFixed(1));
   setSlider('singer-tau', sandbox.singerTauM, `${sandbox.singerTauM.toFixed(2)} s`);
   setSlider('fov-deg', sandbox.fovDeg, `${Math.round(sandbox.fovDeg)}°`);
@@ -325,6 +331,8 @@ function mountPanel() {
   get('reset-timing')?.addEventListener('click', () => {
     timing = defaultTiming;
     sandbox.guidanceLaw = 'ogl_singer_fov';
+    sandbox.physicsMode = '3dof';
+    sandbox.camTiltDeg = 25;
     sandbox.navConstant = 4.2;
     sandbox.singerTauM = 0.32;
     sandbox.fovDeg = 160;
@@ -341,7 +349,15 @@ function mountPanel() {
       relaunchEngagement();
     });
   }
+  for (const btn of mountedPanel.querySelectorAll('#physics-mode-group [data-physics]')) {
+    btn.addEventListener('click', () => {
+      sandbox.physicsMode = btn.dataset.physics;
+      syncMountedPanel();
+      relaunchEngagement();
+    });
+  }
   for (const [id, key] of [
+    ['cam-tilt', 'camTiltDeg'],
     ['nav-n', 'navConstant'],
     ['singer-tau', 'singerTauM'],
     ['fov-deg', 'fovDeg'],

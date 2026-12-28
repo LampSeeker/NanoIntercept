@@ -7,6 +7,7 @@ import {
   computeOglSingerFovAccel,
   generateEngagement,
   propagateTargetState,
+  stepInterceptor6DoF,
 } from '../src/replay/sim.js';
 
 test('closed-loop 3D APN intercepts evading FPV target across random seeds', () => {
@@ -152,4 +153,37 @@ test('OGL_SINGER_FOV matches C++ float32 core within 1e-4 and guards singulariti
     minEffectiveRange: 0.25,
   }, DEFAULT_OGL_PARAMS, true);
   assert.ok(Number.isFinite(resZero.aCmd.length()) && resZero.aCmd.length() <= aMax + 1e-3);
+});
+
+test('6-DoF adapter decouples u_cam from velocity u_m and produces bounded inertial accel', () => {
+  const G = 9.81;
+  const maxAccel = 14.0 * G;
+  const body = { qBody: null, thrust: G };
+  const aCmd = new Vector3(18.0, 4.0, -30.0);
+  const vel = new Vector3(0.0, 0.0, -60.0);
+  let last = null;
+  for (let i = 0; i < 12; i++) {
+    last = stepInterceptor6DoF(body, aCmd, vel, 1 / 120, {
+      camTiltDeg: 25,
+      attitudeTau: 0.04,
+      thrustTau: 0.055,
+      maxRateDegSec: 500,
+      maxAccel,
+    });
+  }
+  assert.ok(last.qBody && last.qCam && last.uCam && last.aActual, 'exposes attitude, camera quat, u_cam, and inertial accel');
+  assert.ok(Number.isFinite(last.aActual.length()) && last.aActual.length() <= maxAccel + 1e-3, `bounded aActual: ${last.aActual.length()}`);
+  const uVel = vel.clone().normalize();
+  const sepDeg = Math.acos(Math.min(1, Math.max(-1, last.uCam.dot(uVel)))) * (180 / Math.PI);
+  assert.ok(sepDeg > 1.0, `expected u_cam decoupled from velocity u_m (> 1 deg), got ${sepDeg.toFixed(2)} deg`);
+
+  const run6 = generateEngagement(115, { fps: 30, latency: 33 }, {
+    guidanceLaw: 'ogl_singer_fov',
+    physicsMode: '6dof',
+    camTiltDeg: 25,
+  });
+  assert.equal(run6.physicsMode, '6dof');
+  assert.equal(run6.camTiltDeg, 25);
+  assert.ok(run6.frames.length > 30);
+  assert.ok(run6.frames[10].obsQuaternion && run6.frames[10].camQuaternion, 'frame carries obsQuaternion and camQuaternion');
 });

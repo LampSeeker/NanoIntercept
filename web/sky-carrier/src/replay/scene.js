@@ -333,7 +333,12 @@ export function createScene(host, onDirty = () => {}) {
       return;
     }
     observer.unit.position.copy(sample.observer);
-    observer.unit.quaternion.setFromUnitVectors(forward, direction.copy(sample.observerVelocity).normalize());
+    direction.copy(sample.observerVelocity).normalize();
+    if (sample.obsQuaternion) {
+      observer.unit.quaternion.copy(sample.obsQuaternion);
+    } else {
+      observer.unit.quaternion.setFromUnitVectors(forward, direction);
+    }
     subject.unit.position.copy(sample.subject);
     subject.unit.rotation.y = Math.atan2(-sample.subjectVelocity.x, -sample.subjectVelocity.z);
     if (sample.evading) {
@@ -358,7 +363,11 @@ export function createScene(host, onDirty = () => {}) {
     const { nose } = vision;
     fov.group.visible = options.cone && mode !== 'sensor';
     fov.group.position.copy(nose);
-    fov.group.quaternion.copy(observer.unit.quaternion);
+    if (sample.camQuaternion) {
+      fov.group.quaternion.copy(sample.camQuaternion);
+    } else {
+      fov.group.quaternion.copy(observer.unit.quaternion);
+    }
     fov.group.scale.setScalar(currentMaxRange);
     const outOfAngle = sample.inAngle === false;
     fov.tint.set(outOfAngle ? alertRed : seekerSage);
