@@ -49,8 +49,9 @@ let drawing = false;
 const benchParams = { confidence: 0.35, weight: 1.0, occlusion: 2.30 };
 const overlays = { paths: true, vector: true, cone: true };
 const sandbox = {
-  guidanceLaw: 'apn',
+  guidanceLaw: 'ogl_singer_fov',
   navConstant: 4.2,
+  singerTauM: 0.32,
   fovDeg: 160,
   maxVisionRange: 35,
   evasionG: 3.2,
@@ -278,6 +279,7 @@ function syncMountedPanel() {
     setText(`${id}-value`, label);
   };
   setSlider('nav-n', sandbox.navConstant, sandbox.navConstant.toFixed(1));
+  setSlider('singer-tau', sandbox.singerTauM, `${sandbox.singerTauM.toFixed(2)} s`);
   setSlider('fov-deg', sandbox.fovDeg, `${Math.round(sandbox.fovDeg)}°`);
   setSlider('vision-range', sandbox.maxVisionRange, `${Math.round(sandbox.maxVisionRange)} m`);
   setSlider('latency', timing.latency, `${Math.round(timing.latency)} ms`);
@@ -322,8 +324,9 @@ function mountPanel() {
   get('relaunch-sim')?.addEventListener('click', relaunchEngagement);
   get('reset-timing')?.addEventListener('click', () => {
     timing = defaultTiming;
-    sandbox.guidanceLaw = 'apn';
+    sandbox.guidanceLaw = 'ogl_singer_fov';
     sandbox.navConstant = 4.2;
+    sandbox.singerTauM = 0.32;
     sandbox.fovDeg = 160;
     sandbox.maxVisionRange = 35;
     sandbox.evasionG = 3.2;
@@ -340,6 +343,7 @@ function mountPanel() {
   }
   for (const [id, key] of [
     ['nav-n', 'navConstant'],
+    ['singer-tau', 'singerTauM'],
     ['fov-deg', 'fovDeg'],
     ['vision-range', 'maxVisionRange'],
     ['evasion-g', 'evasionG'],

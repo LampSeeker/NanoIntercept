@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateEngagement } from '../src/replay/sim.js';
+import { Vector3 } from 'three';
+import {
+  DEFAULT_OGL_PARAMS,
+  applyFovBarrier,
+  computeOglSingerFovAccel,
+  generateEngagement,
+  propagateTargetState,
+} from '../src/replay/sim.js';
 
 test('closed-loop 3D APN intercepts evading FPV target across random seeds', () => {
   let hits = 0;
@@ -62,4 +69,87 @@ test('hybrid 3-layer target trajectory combines spline, fractal noise, and Singe
     assert.ok(run.targetGoal.distanceTo(run.launchOrigin) < 1e-6, 'target aims directly at interceptor launch origin');
     assert.ok(run.curveEndpoint.distanceTo(run.launchOrigin) < 0.25, '3-layer composite curve converges onto launch origin');
   }
+});
+
+test('OGL_SINGER_FOV matches C++ float32 core within 1e-4 and guards singularities/fallbacks', () => {
+  const G = 9.81;
+  const aMax = 14.0 * G;
+  const tol = 1e-4;
+  const nearVec = (a, b, label) => {
+    assert.ok(Math.abs(a.x - b[0]) <= tol, `${label} x: ${a.x} vs ${b[0]}`);
+    assert.ok(Math.abs(a.y - b[1]) <= tol, `${label} y: ${a.y} vs ${b[1]}`);
+    assert.ok(Math.abs(a.z - b[2]) <= tol, `${label} z: ${a.z} vs ${b[2]}`);
+  };
+
+  // Cross-validation Case 1: Nominal maneuvering (propagated 33 ms, inside deadzone)
+  const prop1 = propagateTargetState(
+    new Vector3(4.5, 18.0, -28.0),
+    new Vector3(-14.0, 5.0, 28.0),
+    new Vector3(22.0, -12.0, 3.0),
+    0.033,
+  );
+  const res1 = computeOglSingerFovAccel({
+    selfPos: new Vector3(0.0, 12.0, 0.0),
+    selfVel: new Vector3(2.0, 4.0, -59.8),
+    targetPos: prop1.pos,
+    targetVel: prop1.vel,
+    targetAccel: prop1.accel,
+    selfAccel: new Vector3(10.0, -8.0, 0.0),
+    selfBoresight: null,
+    navConstant: 4.2,
+    maxAccel: aMax,
+    minEffectiveRange: 0.25,
+  }, DEFAULT_OGL_PARAMS, true);
+  nearVec(res1.aCmd, [-9.8566294, 136.7019806, 8.8142920], 'OGL_XVAL1');
+
+  // Cross-validation Case 2: Near FOV edge (75 deg off boresight) with explicit boresight & selfAccel
+  const res2 = computeOglSingerFovAccel({
+    selfPos: new Vector3(0, 0, 0),
+    selfVel: new Vector3(0, 0, -60.0),
+    targetPos: new Vector3(14.4888874, 0.0, -3.8822857),
+    targetVel: new Vector3(12.0, -3.0, 10.0),
+    targetAccel: new Vector3(-8.0, 5.0, 0.0),
+    selfAccel: new Vector3(-25.0, 4.0, 0.0),
+    selfBoresight: new Vector3(0, 0, -1),
+    navConstant: 4.2,
+    maxAccel: aMax,
+    minEffectiveRange: 0.25,
+  }, DEFAULT_OGL_PARAMS, true);
+  nearVec(res2.aCmd, [137.3332977, -1.3563036, 0.0], 'OGL_XVAL2');
+
+  // Cross-validation Case 3: Collinear 180 deg behind boresight (norm_sq < 1e-8 guard)
+  const res3 = computeOglSingerFovAccel({
+    selfPos: new Vector3(0, 0, 0),
+    selfVel: new Vector3(0, 0, -60.0),
+    targetPos: new Vector3(0, 0, 10.0),
+    targetVel: new Vector3(0, 0, -10.0),
+    targetAccel: null,
+    selfAccel: null,
+    selfBoresight: new Vector3(0, 0, -1),
+    navConstant: 4.2,
+    maxAccel: aMax,
+    minEffectiveRange: 0.25,
+  }, DEFAULT_OGL_PARAMS, true);
+  nearVec(res3.aCmd, [0.0, 0.0, 0.0], 'OGL_XVAL3');
+  assert.ok(Number.isFinite(res3.aCmd.x) && Number.isFinite(res3.aCmd.y) && Number.isFinite(res3.aCmd.z));
+
+  // Direct collinear barrier guard check
+  const aBase = new Vector3(3.0, -2.0, 0.0);
+  const aCol = applyFovBarrier(aBase, new Vector3(0, 0, 1), new Vector3(0, 0, -1), aMax, DEFAULT_OGL_PARAMS);
+  assert.ok(aCol.distanceTo(aBase) < 1e-6);
+
+  // Zero-velocity fallback (selfBoresight === null && ||v_m|| < 1e-3 -> u_r)
+  const resZero = computeOglSingerFovAccel({
+    selfPos: new Vector3(0, 0, 0),
+    selfVel: new Vector3(0, 0, 0),
+    targetPos: new Vector3(10, 2, -20),
+    targetVel: new Vector3(0, 5, 10),
+    targetAccel: null,
+    selfAccel: null,
+    selfBoresight: null,
+    navConstant: 4.2,
+    maxAccel: aMax,
+    minEffectiveRange: 0.25,
+  }, DEFAULT_OGL_PARAMS, true);
+  assert.ok(Number.isFinite(resZero.aCmd.length()) && resZero.aCmd.length() <= aMax + 1e-3);
 });
