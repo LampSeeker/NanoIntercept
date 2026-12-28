@@ -5,18 +5,17 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { contactTime, duration, launch, positions, stagingCue } from './exercise.js';
 import { addLandscape, createFov, createSkyDome } from './environment.js';
 import { noseOffset } from './vision.js';
 import { createSketch } from './sketch.js';
 
-const skyHorizon = '#161e1b';
-const cyan = '#00D8FF';
-const targetRed = '#FF2A2A';
-const seekerGreen = '#32ff64';
-const alertRed = '#ff3b30';
+const skyHorizon = '#162235';
+const cyan = '#4ea8de';
+const targetRed = '#e04848';
+const seekerGreen = '#4ade80';
+const alertRed = '#e04848';
 const sampleRate = 20;
 
 function addGrid(scene) {
@@ -153,14 +152,13 @@ function path(scene, name, color, dashed) {
     const geometry = new LineGeometry().setPositions(points);
     const material = new LineMaterial({
       color,
-      linewidth: active ? 5.5 : 2.0,
+      linewidth: active ? 2.0 : 1.0,
       dashed: false,
       transparent: true,
-      opacity: active ? 0.96 : 0.28,
+      opacity: active ? 0.92 : 0.22,
       depthWrite: false,
     });
     material.resolution.set(window.innerWidth, window.innerHeight);
-    if (active) material.color.multiplyScalar(dashed ? 1.15 : 1.08);
     const line = new Line2(geometry, material).computeLineDistances();
     scene.add(line);
     return line;
@@ -202,9 +200,8 @@ function endpoints(line, start, end) {
 
 export function createScene(host) {
   const scene = new T.Scene();
-  scene.background = new T.Color('#0a1a3f');
-  // 90% reduced fog so ground and horizon stay crisp and high-contrast.
-  scene.fog = new T.FogExp2('#1f4354', 0.00022);
+  scene.background = new T.Color('#0a0f18');
+  scene.fog = new T.FogExp2('#162235', 0.00028);
   const camera = new T.PerspectiveCamera(43, 1, 0.2, 1200);
   const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -219,8 +216,7 @@ export function createScene(host) {
     });
     composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
-    // Subtle bloom so trails and green seeker cone glow cleanly without washing out the blue sky.
-    composer.addPass(new UnrealBloomPass(new T.Vector2(1, 1), 0.14, 0.25, 1.15));
+    // No neon bloom in Tacview telemetry style.
     composer.addPass(new OutputPass());
   }
 

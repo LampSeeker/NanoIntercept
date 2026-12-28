@@ -2,19 +2,18 @@ import * as T from 'three';
 import { halfAngle } from './vision.js';
 
 export function createSkyDome() {
-  // War Thunder Sensor View / Tacview atmospheric sky dome:
-  // deep cobalt-navy zenith -> rich royal blue -> bright cyan-haze horizon.
+  // Tacview minimal dark navy -> horizon gradient (#0a0f18 -> #162235).
   const skyGeo = new T.SphereGeometry(560, 48, 32);
   const skyMat = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      zenithColor: { value: new T.Color('#051133') },
-      midSkyColor: { value: new T.Color('#0e2a63') },
-      lowerSkyColor: { value: new T.Color('#1f568a') },
-      horizonColor: { value: new T.Color('#6db4be') },
-      groundColor: { value: new T.Color('#111715') },
+      zenithColor: { value: new T.Color('#0a0f18') },
+      midSkyColor: { value: new T.Color('#101927') },
+      lowerSkyColor: { value: new T.Color('#162235') },
+      horizonColor: { value: new T.Color('#162235') },
+      groundColor: { value: new T.Color('#090d14') },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -30,19 +29,14 @@ export function createSkyDome() {
         float h = vWorldDir.y;
         vec3 col;
         if (h >= 0.0) {
-          float t1 = smoothstep(0.0, 0.16, h);
-          float t2 = smoothstep(0.12, 0.45, h);
-          float t3 = smoothstep(0.40, 0.92, h);
-          col = mix(horizonColor, lowerSkyColor, t1);
-          col = mix(col, midSkyColor, t2);
-          col = mix(col, zenithColor, t3);
+          float t1 = smoothstep(0.0, 0.25, h);
+          float t2 = smoothstep(0.20, 0.78, h);
+          col = mix(horizonColor, midSkyColor, t1);
+          col = mix(col, zenithColor, t2);
         } else {
-          float tg = smoothstep(0.0, -0.18, h);
-          col = mix(horizonColor * 0.72, groundColor, tg);
+          float tg = smoothstep(0.0, -0.22, h);
+          col = mix(horizonColor * 0.75, groundColor, tg);
         }
-        // Subtle luminous horizon haze glow band (crisp, not washed out).
-        float band = exp(-pow(abs(h - 0.01) * 20.0, 2.0));
-        col = mix(col, vec3(0.46, 0.78, 0.80), band * 0.22);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -69,7 +63,7 @@ export function addLandscape(scene) {
   }
   terrain.computeVertexNormals();
 
-  const horizonHex = new T.Color('#5a9aa6');
+  const horizonHex = new T.Color('#162235');
   const field = new T.Mesh(terrain, new T.ShaderMaterial({
     uniforms: {
       horizonColor: { value: horizonHex },
@@ -122,27 +116,27 @@ export function addLandscape(scene) {
         float fieldPatch = smoothstep(0.42, 0.72, n1);
         float ridgeDetail = smoothstep(0.48, 0.78, n2);
 
-        // High-contrast dark tactical olive/charcoal terrain (#161E1B) matching reference screenshot.
-        vec3 darkForest = vec3(0.055, 0.082, 0.070);
-        vec3 mutedSlate = vec3(0.086, 0.118, 0.106);
-        vec3 paleMeadow = vec3(0.145, 0.185, 0.168);
-        vec3 baseColor = mix(darkForest, mutedSlate, fieldPatch);
-        baseColor = mix(baseColor, paleMeadow, ridgeDetail * 0.45);
+        // Low-saturation dark Tacview terrain so trajectories and units stand out.
+        vec3 darkSlate = vec3(0.036, 0.051, 0.078);
+        vec3 midSlate = vec3(0.052, 0.072, 0.106);
+        vec3 ridgeSlate = vec3(0.072, 0.095, 0.132);
+        vec3 baseColor = mix(darkSlate, midSlate, fieldPatch);
+        baseColor = mix(baseColor, ridgeSlate, ridgeDetail * 0.4);
 
-        // Crisp topographic elevation contour lines.
+        // Subtle elevation contours.
         float contour = gridLine(vPos.y * 0.55);
-        baseColor += vec3(0.05, 0.09, 0.07) * contour;
+        baseColor += vec3(0.03, 0.045, 0.068) * contour;
 
-        // Sharp tactical coordinate grid lines (minor 10m, major 50m).
-        float minorGrid = max(gridLine(vPos.x * 0.1), gridLine(vPos.z * 0.1));
-        float majorGrid = max(gridLine(vPos.x * 0.02), gridLine(vPos.z * 0.02));
-        vec3 gridColor = vec3(0.22, 0.58, 0.50);
-        baseColor = mix(baseColor, gridColor, minorGrid * 0.18 + majorGrid * 0.36);
+        // Thin horizontal coordinate grid (minor 20m, major 100m).
+        float minorGrid = max(gridLine(vPos.x * 0.05), gridLine(vPos.z * 0.05));
+        float majorGrid = max(gridLine(vPos.x * 0.01), gridLine(vPos.z * 0.01));
+        vec3 gridColor = vec3(0.16, 0.23, 0.34);
+        baseColor = mix(baseColor, gridColor, minorGrid * 0.18 + majorGrid * 0.34);
 
-        // Very light horizon haze (90% reduction from previous washed-out fog).
+        // Gentle horizon blend into #162235.
         float dist = length(cameraPosition - vPos);
-        float fogFactor = 1.0 - exp(-pow(dist * 0.0012, 1.8));
-        vec3 finalColor = mix(baseColor, horizonColor, clamp(fogFactor, 0.0, 0.48));
+        float fogFactor = 1.0 - exp(-pow(dist * 0.0018, 1.7));
+        vec3 finalColor = mix(baseColor, horizonColor, clamp(fogFactor, 0.0, 0.85));
 
         gl_FragColor = vec4(finalColor, 1.0);
         #include <tonemapping_fragment>
@@ -167,28 +161,28 @@ export function createFov(initialFovDeg = halfAngle * 2) {
   let currentFovDeg = -1;
 
   // Outer wide-angle periphery (OV5647 up to 160° D-FOV): faint translucent fill (opacity ~0.06).
+  // Ultra-faint translucent seeker volume so dark navy sky stays crisp.
   const outerMat = new T.MeshBasicMaterial({
     transparent: true,
-    opacity: 0.06,
+    opacity: 0.025,
     side: T.DoubleSide,
     depthWrite: false,
     blending: T.NormalBlending,
   });
   outerMat.color = tint;
 
-  // Inner high-confidence core (60°): brighter translucent green (opacity ~0.16).
   const coreMat = new T.MeshBasicMaterial({
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.09,
     side: T.DoubleSide,
     depthWrite: false,
     blending: T.NormalBlending,
   });
   coreMat.color = tint;
 
-  const ringMat = new T.LineBasicMaterial({ transparent: true, opacity: 0.72, depthWrite: false });
+  const ringMat = new T.LineBasicMaterial({ transparent: true, opacity: 0.16, depthWrite: false });
   ringMat.color = tint;
-  const coreRingMat = new T.LineBasicMaterial({ transparent: true, opacity: 0.82, depthWrite: false });
+  const coreRingMat = new T.LineBasicMaterial({ transparent: true, opacity: 0.22, depthWrite: false });
   coreRingMat.color = tint;
   const rayMat = new T.LineBasicMaterial({ transparent: true, opacity: 0.36, depthWrite: false });
   rayMat.color = tint;
@@ -238,13 +232,6 @@ export function createFov(initialFovDeg = halfAngle * 2) {
     while (rayGroup.children.length > 0) {
       const child = rayGroup.children.pop();
       child.geometry.dispose();
-    }
-    for (let i = 0; i < 8; i++) {
-      const azimuth = i * Math.PI / 4;
-      rayGroup.add(new T.Line(
-        new T.BufferGeometry().setFromPoints([new T.Vector3(), rimPoint(outerRadius, height, azimuth)]),
-        rayMat,
-      ));
     }
   }
 
