@@ -13,9 +13,17 @@
 
 <div align="center">
 
-[폐루프 시뮬레이션 결과](#폐루프-시뮬레이션-결과) · [3단계 구현 비교](#3단계-구현-비교) · [검증 현황](#검증-현황) · [ESP32-S3 실측](#esp32-s3-실측-벤치마크-qemu) · [빌드·테스트](#빌드-및-테스트) · [라이브 3D 샌드박스](https://lampseeker.github.io/demos/guidance/)
+[▶ 인터랙티브 3D 샌드박스 직접 열기](https://lampseeker-github-io.pages.dev/demos/guidance/) · [폐루프 시뮬레이션 결과](#폐루프-시뮬레이션-결과) · [3단계 구현 비교](#3단계-구현-비교) · [검증 현황](#검증-현황) · [ESP32-S3 실측](#esp32-s3-실측-벤치마크-qemu) · [빌드·테스트](#빌드-및-테스트)
 
 <br/>
+
+<a href="https://lampseeker-github-io.pages.dev/demos/guidance/">
+  <img src="docs/media/live-sandbox.jpg" alt="Interactive 3D Drone Interception Sandbox — click to launch live demo" width="960" />
+</a>
+
+<sub><b>▲ 클릭하면 브라우저에서 직접 조작할 수 있는 실시간 3D 요격 샌드박스(<a href="https://lampseeker-github-io.pages.dev/demos/guidance/">lampseeker-github-io.pages.dev/demos/guidance/</a>)가 열립니다.</b><br/>GitHub README는 보안상 JavaScript·iframe 실행을 차단하므로, 인터랙티브 제어(<code>Pure Pursuit / PNG / APN</code>, <code>FOV 60°–160°</code>, <code>Latency 0–120 ms</code>, <code>Evasion G</code>)는 위 링크의 <code>Three.js + core.wasm</code> 정적 웹앱에서 제공합니다.</sub>
+
+<br/><br/>
 
 <img src="docs/media/pipeline-architecture.svg" alt="Autonomous Vision-Guided Interception Pipeline: YOLO26, OC-SORT+GMC, SE2(3) Right-InEKF, 3D PNG/TPNG/ZEM" width="960" />
 
@@ -62,7 +70,7 @@ Stage 1 파이프라인(`run_6dof_visual_sim.py`, `dt = 20 ms`, `latency = 35 ms
 | **`obstacle_avoidance`** (`Vector PNG` + `ZEM`, `R_safe = 6.0 m`) | 165 (`3.30 s`) | **`1.59 m`** | **`2.83 m`** | 기둥(`r = 1.2 m`) 우회 후 표적 수렴 |
 
 > Panel C에서 차폐 구간(`0.74–1.12 s`, 노란 음영) 동안 관측 없이 `InEKF`가 예측만으로 코스팅하며 오차가 `1.88 m`까지 상승했다가, `1.14 s` 재포착 이후(`t ≥ 1.5 s`) 평균 **`0.22 m`**(`0.11–0.26 m`)로 수렴합니다.  
-> 브라우저에서 파라미터(`FOV`, `Latency`, `Guidance Law`, `Evasion G`)를 바꿔보려면 [Three.js + `core.wasm` 샌드박스](https://lampseeker.github.io/demos/guidance/)를 열어보세요.
+> 브라우저에서 파라미터(`FOV`, `Latency`, `Guidance Law`, `Evasion G`)를 바꿔보려면 [Three.js + `core.wasm` 샌드박스](https://lampseeker-github-io.pages.dev/demos/guidance/)를 열어보세요.
 
 ---
 
@@ -113,7 +121,7 @@ ESP-IDF v5.5.7 / Xtensa GCC 14.4.0 / `8 MB Flash` / `CONFIG_ESP_MAIN_TASK_STACK_
 | **Stage 3 · MCU 코어** | `OCSORTCore` · `TargetInEKFCore` · `GuidanceController3DCore` | **Verified (Host)** | `-fno-exceptions -fno-rtti`, `float`/`double` 오차 `2e-6 m/s²` |
 | **UART 프로토콜** | `VisionTxBridge` ↔ `VisionUartParser` (`0xAA 0x55`, CRC16-CCITT) | **Verified (Host)** | 정상/분할/노이즈/CRC 오류 테스트 통과 |
 | **XIAO ESP32-S3 펌웨어** | ESP-IDF v5.5.7 빌드 + UART1 루프백 + 파이프라인 실행 | **Verified (QEMU)** | `elapsed_us=3,082 µs`, 스택 여유 `5,340 B`, WSL–QEMU 차이 `0.0` |
-| **브라우저 샌드박스** | Three.js + `core.wasm`, `Pure Pursuit / PNG / APN` | **Sim (Live)** | `node --test` 7/7 통과, [라이브 데모](https://lampseeker.github.io/demos/guidance/) |
+| **브라우저 샌드박스** | Three.js + `core.wasm`, `Pure Pursuit / PNG / APN` | **Sim (Live)** | `node --test` 7/7 통과, [라이브 데모](https://lampseeker-github-io.pages.dev/demos/guidance/) |
 | **실물 보드 시험** | 240 MHz XIAO 실측 주기(Hz), Grove Vision AI V2 실물 UART 송수신 | **Pending HW** | 배선 가이드·송신 브리지 헤더 준비 완료 |
 
 ---
