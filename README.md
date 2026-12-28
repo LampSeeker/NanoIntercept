@@ -29,8 +29,6 @@
 
 </div>
 
-> **저장소 분리 안내:** Unreal Engine 5.8 서울 상공 아스널 버드·군집 HMARL 시뮬레이터는 별도 저장소 **[LampSeeker/SkyCarrier](https://github.com/LampSeeker/SkyCarrier)** 로 커밋 이력을 보존해 분리되었습니다.
-
 ---
 
 ## 3단계 구현 비교
@@ -213,6 +211,5 @@ npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
 
 ## 관련 저장소 & 문서
 
-- **분리된 저장소**: [LampSeeker/SkyCarrier](https://github.com/LampSeeker/SkyCarrier) (UE 5.8 서울 상공 아스널 버드·군집 HMARL)
 - **문서**: [doc/simulation.md](doc/simulation.md) · [web/sky-carrier/README.md](web/sky-carrier/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
 - **브랜치**: 개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다.
