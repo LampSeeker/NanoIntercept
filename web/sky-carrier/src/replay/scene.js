@@ -1,8 +1,5 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Line2 } from 'three/addons/lines/Line2.js';
-import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
-import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { contactTime, duration, launch, positions } from './exercise.js';
 import { addLandscape, createFov, createSkyDome } from './environment.js';
 import { noseOffset } from './vision.js';
@@ -100,25 +97,29 @@ function interceptor() {
 }
 
 function createShortTrail(parent, color) {
-  const initial = [0, 0, 0, 0, 0.01, 0];
-  const geometry = new LineGeometry().setPositions(initial);
-  const material = new LineMaterial({
+  const maxVerts = TAIL_SAMPLES + 1;
+  const buf = new Float32Array(maxVerts * 3);
+  const attr = new T.BufferAttribute(buf, 3);
+  attr.setUsage(T.DynamicDrawUsage);
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', attr);
+  geometry.setDrawRange(0, 0);
+  const material = new T.LineBasicMaterial({
     color,
-    linewidth: 1.6,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.9,
     depthWrite: false,
   });
-  material.resolution.set(window.innerWidth, window.innerHeight);
-  const line = new Line2(geometry, material);
+  const line = new T.Line(geometry, material);
+  line.frustumCulled = false;
   parent.add(line);
-  return { line, pts: initial, lastStart: -1, lastEnd: -1 };
+  return { line, buf, attr, pts: [], lastStart: -1, lastEnd: -1 };
 }
 
 function updateShortTrail(trail, endSampleIdx) {
   const totalPts = Math.floor(trail.pts.length / 3);
   if (totalPts < 2) {
-    trail.line.visible = false;
+    trail.line.geometry.setDrawRange(0, 0);
     return;
   }
   const end = Math.min(totalPts - 1, Math.max(1, endSampleIdx));
@@ -126,13 +127,14 @@ function updateShortTrail(trail, endSampleIdx) {
   if (start === trail.lastStart && end === trail.lastEnd) return;
   trail.lastStart = start;
   trail.lastEnd = end;
-  const slice = trail.pts.slice(start * 3, (end + 1) * 3);
-  if (slice.length < 6) {
-    trail.line.visible = false;
-    return;
+  const count = end - start + 1;
+  const srcStart = start * 3;
+  // Zero-allocation in-place buffer copy (no dispose / GPU reallocation per frame).
+  for (let i = 0; i < count * 3; i++) {
+    trail.buf[i] = trail.pts[srcStart + i];
   }
-  trail.line.geometry.dispose();
-  trail.line.geometry = new LineGeometry().setPositions(slice);
+  trail.attr.needsUpdate = true;
+  trail.line.geometry.setDrawRange(0, count);
 }
 
 function thinLine(parent, color, opacity, dashed = false) {
@@ -160,13 +162,13 @@ function endpoints(line, start, end) {
   length.needsUpdate = true;
 }
 
-export function createScene(host) {
+export function createScene(host, onDirty = () => {}) {
   const scene = new T.Scene();
   scene.background = new T.Color('#080c14');
   scene.fog = new T.FogExp2('#161d28', 0.00028);
   const camera = new T.PerspectiveCamera(43, 1, 0.2, 1200);
   const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
   renderer.toneMapping = T.NeutralToneMapping;
   host.prepend(renderer.domElement);
   renderer.domElement.setAttribute('aria-label', 'Interactive three-dimensional telemetry viewport');
@@ -240,15 +242,16 @@ export function createScene(host) {
   let currentObsPts = Math.floor(defaultObs.length / 3);
   let currentDuration = duration;
   let currentMaxRange = 35;
-  orbit.addEventListener('start', () => { manual = true; });
+  orbit.addEventListener('start', () => { manual = true; onDirty(); });
+  orbit.addEventListener('change', () => onDirty());
 
   const size = new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = host;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    for (const t of trails) t.line.material.resolution.set(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    onDirty();
   });
   size.observe(host);
 
