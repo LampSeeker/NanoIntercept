@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#080c14">
+    <meta name="description" content="3D guidance telemetry viewer and WebAssembly tracking bench.">
+    <title>FLIGHT LAB</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/src/replay/style.css">
+  </head>
+  <body>
+    <main id="app-root">
+      <section id="viewport" class="viewport" aria-label="3D telemetry viewport">
+        <canvas id="instruments" aria-hidden="true"></canvas>
+        <div id="observer-tag" class="hud callout-card card-interceptor" hidden></div>
+        <div id="target-tag" class="hud callout-card card-target" hidden></div>
+        <div id="sensor-guide" class="hud" hidden></div>
+      </section>
+
+      <header class="topbar">
+        <span id="page-title" class="topbar-title">FLIGHT LAB</span>
+        <button id="panel-toggle" type="button" aria-expanded="false">PANEL</button>
+      </header>
+
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <aside id="draw-panel" class="panel-box draw-box" aria-label="3D path editor" hidden>
+        <div class="panel-head"><span>PATH EDITOR</span></div>
+        <p class="hint">Click grid to add waypoints. Drag to orbit, scroll to zoom.</p>
+        <label class="parameter"><span>ALTITUDE</span><output id="altitude-readout" for="altitude">15 m</output>
+          <input id="altitude" type="range" min="0" max="70" step="1" value="15">
+        </label>
+        <label class="parameter"><span>SPEED</span><output id="pace-readout" for="pace">25 m/s</output>
+          <input id="pace" type="range" min="5" max="80" step="1" value="25">
+        </label>
+        <dl class="metrics">
+          <div><dt>LENGTH</dt><dd id="path-length">0.0 m</dd></div>
+          <div><dt>POINTS</dt><dd id="point-count">0</dd></div>
+        </dl>
+        <div class="row-actions">
+          <button id="preview-route" type="button" disabled>PLAY PATH</button>
+          <button id="undo-point" type="button" disabled>UNDO</button>
+          <button id="clear-path" type="button" disabled>CLEAR</button>
+        </div>
+        <div class="waypoints">
+          <div class="waypoint-header"><span>#</span><span>X</span><span>Y</span><span>Z</span></div>
+          <ol id="waypoint-list" aria-label="Waypoints"></ol>
+        </div>
+        <details class="coordinate-entry">
+          <summary>Add by coordinates</summary>
+          <form id="coordinate-form">
+            <label>X <input id="coordinate-x" type="number" step="1" min="-170" max="170" value="0" required></label>
+            <label>Z <input id="coordinate-z" type="number" step="1" min="-170" max="170" value="0" required></label>
+            <button type="submit">ADD</button>
+          </form>
+        </details>
+      </aside>
+
+      <div class="timeline-bar">
+        <button id="play" type="button" aria-label="Play" title="Play / Pause">▶</button>
+        <label class="speed-box"><span class="visually-hidden">Playback speed</span>
+          <select id="speed">
+            <option value="0.25">0.25x</option>
+            <option value="0.5" selected>0.5x</option>
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="4">4x</option>
+          </select>
+        </label>
+        <div class="timecode"><output id="time">00:00.0</output><span>/</span><span id="duration">00:24.0</span></div>
+        <div class="timeline-rail">
+          <div class="rail-track" id="events" aria-hidden="true"></div>
+          <input id="scrub" type="range" min="0" max="24" step="0.01" value="0" aria-label="Replay position">
+        </div>
+        <details id="more-menu" class="more-menu">
+          <summary>MORE</summary>
+          <div class="more-popover">
+            <div id="camera-modes" class="more-group" role="group" aria-label="Camera mode">
+              <button type="button" data-view="exterior" aria-pressed="true">CHASE</button>
+              <button type="button" data-view="orbit" aria-pressed="false">ORBIT</button>
+              <button type="button" data-view="sensor" aria-pressed="false">SENSOR</button>
+            </div>
+            <div class="more-group">
+              <button id="new-engagement" type="button">NEW RUN</button>
+              <button id="jump-contact" type="button">VIEW EVENT</button>
+              <button id="draw-mode" type="button" aria-pressed="false">DRAW PATH</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <template id="panel-template">
+        <aside id="control-panel" class="panel-box" aria-label="시뮬레이션 및 벤치마크 패널">
+          <div class="panel-head">
+            <span>파라미터 설정</span>
+            <button id="panel-close" type="button" aria-label="패널 닫기">&times;</button>
+          </div>
+          <div class="row-actions">
+            <button id="relaunch-sim" type="button">재발사 (R)</button>
+            <button id="reset-timing" type="button">기본값</button>
+          </div>
+          <div id="guidance-law-group" class="seg-group" role="group" aria-label="유도 알고리즘">
+            <button type="button" data-law="pp" aria-pressed="false" title="Pure Pursuit: 표적 현재 위치만 곧장 추격">순수추격</button>
+            <button type="button" data-law="png" aria-pressed="false" title="Proportional Navigation Guidance: 시선 각속도에 비례해 선행 요격">PNG</button>
+            <button type="button" data-law="apn" aria-pressed="true" title="Augmented PNG: PNG에 표적 가속도 예측 항을 추가">APN</button>
+          </div>
+          <div class="param-desc">순수추격(PP)=직접 추격 · PNG=비례항법 · APN=가속도 보강 비례항법</div>
+          <label class="parameter"><span>항법 상수 (N)</span><output id="nav-n-value">4.2</output>
+            <input id="nav-n" type="range" min="2.0" max="6.0" step="0.1" value="4.2">
+            <span class="param-desc">유도 민감도 (Navigation Constant · 높을수록 급선회)</span>
+          </label>
+          <label class="parameter"><span>카메라 화각 (FOV)</span><output id="fov-deg-value">160°</output>
+            <input id="fov-deg" type="range" min="60" max="160" step="1" value="160">
+            <span class="param-desc">Field of View: 카메라 시야각 (OV5647 기본 160°)</span>
+          </label>
+          <label class="parameter"><span>탐지 최대 거리</span><output id="vision-range-value">35 m</output>
+            <input id="vision-range" type="range" min="15" max="60" step="1" value="35">
+            <span class="param-desc">온보드 비전으로 표적을 잡기 시작하는 거리</span>
+          </label>
+          <label class="parameter"><span>추론 지연 (Latency)</span><output id="latency-value">33 ms</output>
+            <input id="latency" type="range" min="0" max="120" step="1" value="33">
+            <span class="param-desc">AI 탐지·전송 지연 (클수록 뒤늦게 반응)</span>
+          </label>
+          <label class="parameter"><span>표적 회피 강도 (G)</span><output id="evasion-g-value">3.2 G</output>
+            <input id="evasion-g" type="range" min="1.0" max="4.0" step="0.1" value="3.2">
+            <span class="param-desc">중력가속도(G) 배수 · 높을수록 급격한 회피 기동</span>
+          </label>
+          <label class="parameter"><span>표적 속도</span><output id="target-speed-value">35 m/s</output>
+            <input id="target-speed" type="range" min="20" max="50" step="1" value="35">
+          </label>
+          <label class="parameter"><span>탐지 주기 (FPS)</span><output id="fps-value">30 FPS</output>
+            <input id="fps" type="range" min="1" max="120" step="1" value="30">
+            <span class="param-desc">Frames Per Second: 초당 비전 추론 횟수</span>
+          </label>
+          <div id="radar-overlays" class="seg-group" role="group" aria-label="화면 표시">
+            <button id="paths" type="button" aria-pressed="true">궤적</button>
+            <button id="vector" type="button" aria-pressed="true" title="Line of Sight: 요격기-표적 시선선">시선선(LOS)</button>
+            <button id="cone" type="button" aria-pressed="true" title="Field of View: 카메라 화각 원뿔">화각콘(FOV)</button>
+          </div>
+
+          <details class="bench-section">
+            <summary>C++ WASM 추적 벤치</summary>
+            <div class="bench-body">
+              <div class="param-desc">WebAssembly로 브라우저에서 실행하는 임베디드 C++ 코어</div>
+              <div class="panel-subhead"><span id="tracking">TRACKING</span><button id="reset-params" type="button">기본값</button></div>
+              <label class="parameter"><span>탐지 신뢰도 하한</span><output id="confidence-value">0.35</output>
+                <input id="confidence" type="range" min="0.35" max="0.95" step="0.01" value="0.35">
+                <span class="param-desc">Confidence Floor: 미만 탐지 박스 무시</span>
+              </label>
+              <label class="parameter"><span>관측 가중치</span><output id="weight-value">1.0x</output>
+                <input id="weight" type="range" min="0.2" max="4" step="0.1" value="1">
+                <span class="param-desc">InEKF 갱신 시 비전 측정값 반영 비중</span>
+              </label>
+              <label class="parameter"><span>차폐 시간</span><output id="occlusion-value">2.30 s</output>
+                <input id="occlusion" type="range" min="0" max="5" step="0.05" value="2.30">
+                <span class="param-desc">Occlusion: 표적이 가려져 탐지가 끊기는 시간</span>
+              </label>
+              <dl class="metrics">
+                <div><dt>위치 오차</dt><dd id="error-value">—</dd></div>
+                <div><dt>평균 오차</dt><dd id="mean-error">—</dd></div>
+                <div><dt>추적률</dt><dd id="coverage">—</dd></div>
+                <div><dt title="UART 패킷 무결성 검사(CRC) / 길이 오류">CRC/길이</dt><dd id="errors">—</dd></div>
+              </dl>
+              <canvas id="estimate-plot" role="img" aria-label="X/Z 궤적"></canvas>
+              <canvas id="chart" role="img" aria-label="시간별 위치 오차"></canvas>
+              <button id="open" type="button">JSON 불러오기</button>
+              <input id="file" type="file" accept=".json,application/json" hidden>
+            </div>
+          </details>
+        </aside>
+      </template>
+    </main>
+    <script type="module" src="/src/replay/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D 가상 보드 테스트</title>
+<style>
+body{margin:0;background:#111820;color:#e7edf1;font:16px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:24px}h1{font-size:24px}
+canvas{display:block;width:100%;height:auto;border-radius:10px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+button{color:inherit;background:#283643;border:1px solid #526475;border-radius:6px;padding:8px 13px;font:inherit}
+button[aria-pressed=true]{border-color:#84d8ff}dt{color:#a9b9c8}dd{margin:0 0 10px}small{color:#a9b9c8}
+</style>
+<main>
+<h1>3D 가상 보드 테스트</h1>
+<div id="view" aria-label="가상 카메라의 3D 영상"></div>
+<div class="controls" aria-label="장면 제어">
+  <button data-card="blue" aria-pressed="true">파란 카드</button>
+  <button data-card="yellow" aria-pressed="false">노란 카드</button>
+  <button data-card="empty" aria-pressed="false">카드 제거</button>
+  <button id="send" disabled>프레임 촬영 및 전송</button>
+</div>
+<dl aria-live="polite">
+  <dt>가상 Vision V2 분류</dt><dd id="vision">대기</dd>
+  <dt>QEMU에서 수신한 ESP32-S3 응답</dt><dd id="xiao">대기</dd>
+</dl>
+<small>카메라 중앙 픽셀의 RGB 값으로 카드를 분류합니다. ESP32-S3 응답은 가상 UART에서 읽습니다.</small>
+</main>
+<script type="module">
+const send = document.getElementById("send");
+const vision = document.getElementById("vision");
+const xiao = document.getElementById("xiao");
+
+async function start() {
+  const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js");
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#222b35");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(800, 450);
+  document.getElementById("view").append(renderer.domElement);
+
+  const camera = new THREE.PerspectiveCamera(43, 800 / 450, 0.1, 40);
+  camera.position.set(2, 1.5, 5);
+  camera.lookAt(0, 0, 0);
+
+  const floor = new THREE.GridHelper(20, 20, "#6b7c8d", "#3e4b58");
+  floor.position.y = -1.35;
+  scene.add(floor);
+  const material = new THREE.MeshBasicMaterial({ color: "#2e89f3" });
+  const card = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.8, 0.09), material);
+  scene.add(card);
+
+  const pixel = document.createElement("canvas");
+  pixel.width = pixel.height = 1;
+  const context = pixel.getContext("2d", { willReadFrequently: true });
+  const labels = { blue: "SEA", yellow: "DECK", empty: "NONE" };
+  const buttons = document.querySelectorAll("[data-card]");
+  buttons.forEach(button => button.addEventListener("click", () => {
+    card.visible = button.dataset.card !== "empty";
+    material.color.set(button.dataset.card === "yellow" ? "#f4aa2c" : "#2e89f3");
+    buttons.forEach(item => item.setAttribute("aria-pressed", item === button));
+  }));
+
+  send.onclick = async () => {
+    send.disabled = true;
+    try {
+      renderer.render(scene, camera);
+      context.drawImage(renderer.domElement, 400, 225, 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+      let color = "empty";
+      if (b > 150 && b > r + 60 && b > g + 25) color = "blue";
+      else if (r > 180 && g > 100 && b < 100) color = "yellow";
+      vision.textContent = labels[color] + " · RGB " + [r, g, b].join(", ");
+      xiao.textContent = "응답 대기";
+      const reply = await fetch("/card", { method: "POST", body: color });
+      if (!reply.ok) throw new Error("HTTP " + reply.status);
+      xiao.textContent = (await reply.json()).state;
+    } catch (error) {
+      xiao.textContent = "전송 실패 · " + error.message;
+    } finally {
+      send.disabled = false;
+    }
+  };
+  renderer.setAnimationLoop(time => {
+    card.rotation.y = Math.sin(time / 1000) * 0.3;
+    renderer.render(scene, camera);
+  });
+  send.disabled = false;
+}
+
+start().catch(error => {
+  xiao.textContent = "3D 장면을 불러오지 못했습니다 · " + error.message;
+});
+</script>
+</html>
