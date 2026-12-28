@@ -1,55 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 310" width="980" height="310" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
-<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>
-<rect width="980" height="310" fill="#0d1117" rx="10"/>
-<rect x="18" y="54" width="198" height="176" rx="10" fill="none" stroke="#1f3b4d" stroke-width="1" stroke-dasharray="5,4"/>
-<text x="26" y="46" fill="#38bdf8" font-size="10" font-weight="600">EDGE VISION · Grove AI V2 (WE2)</text>
-<rect x="246" y="54" width="716" height="176" rx="10" fill="none" stroke="#1f4438" stroke-width="1" stroke-dasharray="5,4"/>
-<text x="256" y="46" fill="#34d399" font-size="10" font-weight="600">MCU CORE · XIAO ESP32-S3 (C++20 · Zero Heap · -fno-exceptions -fno-rtti)</text>
-<text x="18" y="26" fill="#e6edf3" font-size="15.5" font-weight="700">Autonomous Vision-Guided Interception Pipeline (Modules 1–4)</text>
-<rect x="30" y="68" width="174" height="146" rx="8" fill="#131922" stroke="#38bdf8" stroke-width="1.4"/>
-<rect x="30" y="68" width="174" height="4" rx="2" fill="#38bdf8"/>
-<text x="42" y="90" fill="#38bdf8" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 1 · VISION</text>
-<text x="42" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">YOLO26 + UART TX</text>
-<text x="42" y="128" fill="#8b949e" font-size="10.2">OV5647 160° (30 Hz / ~33 ms)</text>
-<text x="42" y="144" fill="#8b949e" font-size="10.2">NMS-free Top-K / Dual-Head</text>
-<text x="42" y="160" fill="#8b949e" font-size="10.2">STAL + ProgLoss (Host)</text>
-<text x="42" y="176" fill="#8b949e" font-size="10.2">Packed 0xAA 0x55 packet</text>
-<text x="42" y="192" fill="#8b949e" font-size="10.2">CRC16-CCITT (13–365 B)</text>
-<rect x="260" y="68" width="210" height="146" rx="8" fill="#131922" stroke="#a78bfa" stroke-width="1.4"/>
-<rect x="260" y="68" width="210" height="4" rx="2" fill="#a78bfa"/>
-<text x="272" y="90" fill="#a78bfa" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 2 · TRACKING</text>
-<text x="272" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">OC-SORT + GMC</text>
-<text x="272" y="128" fill="#8b949e" font-size="10.2">UART1 Parser (1-B FSM, 384 B)</text>
-<text x="272" y="144" fill="#8b949e" font-size="10.2">State: [u, v, a, h, vu, vv, va, vh]</text>
-<text x="272" y="160" fill="#8b949e" font-size="10.2">OCM direction + ORU recovery</text>
-<text x="272" y="176" fill="#8b949e" font-size="10.2">Static pool: 16 × 16 × 8 ring</text>
-<text x="272" y="192" fill="#8b949e" font-size="10.2">Optional affine_3x3 (GMC ext.)</text>
-<rect x="500" y="68" width="210" height="146" rx="8" fill="#131922" stroke="#34d399" stroke-width="1.4"/>
-<rect x="500" y="68" width="210" height="4" rx="2" fill="#34d399"/>
-<text x="512" y="90" fill="#34d399" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 3 · ESTIMATION</text>
-<text x="512" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">SE₂(3) Right-InEKF</text>
-<text x="512" y="128" fill="#8b949e" font-size="10.2">State: (R, v, p) ∈ SE₂(3)</text>
-<text x="512" y="144" fill="#8b949e" font-size="10.2">Bearing-only + depth aid</text>
-<text x="512" y="160" fill="#8b949e" font-size="10.2">Shutter–IMU rot. compensation</text>
-<text x="512" y="176" fill="#8b949e" font-size="10.2">Latency-aware lead predict</text>
-<text x="512" y="192" fill="#8b949e" font-size="10.2">Pure InEKF (816 B, no KNet)</text>
-<rect x="740" y="68" width="210" height="146" rx="8" fill="#131922" stroke="#f97316" stroke-width="1.4"/>
-<rect x="740" y="68" width="210" height="4" rx="2" fill="#f97316"/>
-<text x="752" y="90" fill="#f97316" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 4 · GUIDANCE</text>
-<text x="752" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">3D PNG / TPNG / ZEM</text>
-<text x="752" y="128" fill="#8b949e" font-size="10.2">a_cmd = N · Vc · (Ω_los × u_r)</text>
-<text x="752" y="144" fill="#8b949e" font-size="10.2">Vector PNG / TPNG / APN</text>
-<text x="752" y="160" fill="#8b949e" font-size="10.2">Range-free LOS rate mode</text>
-<text x="752" y="176" fill="#8b949e" font-size="10.2">ZEM obstacle avoidance</text>
-<text x="752" y="192" fill="#8b949e" font-size="10.2">Output: T_des, ω_des (36 B)</text>
-<line x1="204" y1="141" x2="260" y2="141" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arr)"/><text x="232.0" y="131.0" fill="#8b949e" font-size="9.2" text-anchor="middle">921.6k</text>
-<line x1="470" y1="141" x2="500" y2="141" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#arr)"/>
-<line x1="710" y1="141" x2="740" y2="141" stroke="#34d399" stroke-width="1.8" marker-end="url(#arr)"/>
-<rect x="30" y="246" width="920" height="46" rx="8" fill="#111827" stroke="#283241" stroke-width="1"/>
-<text x="48" y="266" fill="#e6edf3" font-size="11" font-weight="600">Verification &amp; Sim Layers:</text>
-<text x="215" y="266" fill="#38bdf8" font-size="10.5">● PC/WSL g++ (-fno-exceptions)</text>
-<text x="415" y="266" fill="#34d399" font-size="10.5">● ESP-IDF v5.5.7 QEMU (3,082 µs)</text>
-<text x="635" y="266" fill="#f97316" font-size="10.5">● Three.js + core.wasm Sandbox</text>
-<text x="845" y="266" fill="#a78bfa" font-size="10.5">● 6-DoF / PX4</text>
-<text x="48" y="283" fill="#8b949e" font-size="9.8">Object sizes (32-bit Xtensa, float): OCSORTCore 46,232 B · TargetInEKFCore 816 B · GuidanceController3DCore 36 B · VisionUartParser 384 B · Heap: 0 B · float/double Δ = 2e-6 m/s²</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 220" width="960" height="220" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="960" height="220" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="28" y="34" fill="#1f2328" font-size="14" font-weight="600">TEST_Guidance pipeline</text>
+  <text x="28" y="52" fill="#656d76" font-size="11.5">Python → C++20 → XIAO ESP32-S3 (zero heap)</text>
+
+  <!-- Connector lines -->
+  <line x1="218" y1="126" x2="254" y2="126" stroke="#d0d7de" stroke-width="1.5"/>
+  <line x1="448" y1="126" x2="484" y2="126" stroke="#d0d7de" stroke-width="1.5"/>
+  <line x1="678" y1="126" x2="714" y2="126" stroke="#d0d7de" stroke-width="1.5"/>
+
+  <!-- Node 1: Vision -->
+  <g transform="translate(28, 74)">
+    <path d="M0 16 L0 6 Q0 0 6 0 L58 0 Q64 0 64 6 L64 16 Z" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <rect x="0" y="15" width="190" height="84" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <line x1="1" y1="15" x2="63" y2="15" stroke="#ffffff" stroke-width="2"/>
+    <text x="12" y="11" fill="#1f2328" font-size="10.5" font-weight="600">Vision</text>
+    <!-- Green check -->
+    <circle cx="20" cy="40" r="6.5" fill="#1a7f37"/>
+    <path d="M17 40 L19.2 42.2 L23.2 37.8" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="33" y="44" fill="#1f2328" font-size="12" font-weight="600">YOLO26</text>
+    <text x="178" y="44" fill="#656d76" font-size="11" text-anchor="end">30 Hz</text>
+    <!-- Amber pending (physical board) -->
+    <circle cx="20" cy="70" r="6.5" fill="#bf8700"/>
+    <circle cx="20" cy="70" r="2.6" fill="#ffffff"/>
+    <text x="33" y="74" fill="#1f2328" font-size="12" font-weight="600">UART TX</text>
+    <text x="178" y="74" fill="#656d76" font-size="10.5" text-anchor="end">CRC16</text>
+    <circle cx="190" cy="52" r="3" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5"/>
+  </g>
+
+  <!-- Node 2: Tracking -->
+  <g transform="translate(254, 74)">
+    <path d="M0 16 L0 6 Q0 0 6 0 L70 0 Q76 0 76 6 L76 16 Z" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <rect x="0" y="15" width="194" height="84" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <line x1="1" y1="15" x2="75" y2="15" stroke="#ffffff" stroke-width="2"/>
+    <text x="12" y="11" fill="#1f2328" font-size="10.5" font-weight="600">Tracking</text>
+    <circle cx="20" cy="40" r="6.5" fill="#1a7f37"/>
+    <path d="M17 40 L19.2 42.2 L23.2 37.8" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="33" y="44" fill="#1f2328" font-size="12" font-weight="600">OC-SORT</text>
+    <text x="182" y="44" fill="#656d76" font-size="11" text-anchor="end">46.2 KB</text>
+    <circle cx="20" cy="70" r="6.5" fill="#1a7f37"/>
+    <path d="M17 70 L19.2 72.2 L23.2 67.8" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="33" y="74" fill="#1f2328" font-size="12" font-weight="600">UART1 Parser</text>
+    <text x="182" y="74" fill="#656d76" font-size="11" text-anchor="end">384 B</text>
+    <circle cx="0" cy="52" r="3" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5"/>
+    <circle cx="194" cy="52" r="3" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5"/>
+  </g>
+
+  <!-- Node 3: Estimation -->
+  <g transform="translate(484, 74)">
+    <path d="M0 16 L0 6 Q0 0 6 0 L80 0 Q86 0 86 6 L86 16 Z" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <rect x="0" y="15" width="194" height="84" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <line x1="1" y1="15" x2="85" y2="15" stroke="#ffffff" stroke-width="2"/>
+    <text x="12" y="11" fill="#1f2328" font-size="10.5" font-weight="600">Estimation</text>
+    <circle cx="20" cy="40" r="6.5" fill="#1a7f37"/>
+    <path d="M17 40 L19.2 42.2 L23.2 37.8" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="33" y="44" fill="#1f2328" font-size="12" font-weight="600">SE₂(3) InEKF</text>
+    <text x="182" y="44" fill="#656d76" font-size="11" text-anchor="end">816 B</text>
+    <text x="33" y="64" fill="#656d76" font-size="10.5">QEMU verified · 3.08 ms</text>
+    <circle cx="0" cy="52" r="3" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5"/>
+    <circle cx="194" cy="52" r="3" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5"/>
+  </g>
+
+  <!-- Node 4: Guidance -->
+  <g transform="translate(714, 74)">
+    <path d="M0 16 L0 6 Q0 0 6 0 L76 0 Q82 0 82 6 L82 16 Z" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <rect x="0" y="15" width="218" height="84" rx="6" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+    <line x1="1" y1="15" x2="81" y2="15" stroke="#ffffff" stroke-width="2"/>
+    <text x="12" y="11" fill="#1f2328" font-size="10.5" font-weight="600">Guidance</text>
+    <circle cx="20" cy="40" r="6.5" fill="#1a7f37"/>
+    <path d="M17 40 L19.2 42.2 L23.2 37.8" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="33" y="44" fill="#1f2328" font-size="12" font-weight="600">PNG / APN</text>
+    <text x="206" y="44" fill="#656d76" font-size="11" text-anchor="end">36 B</text>
+    <circle cx="20" cy="70" r="6.5" fill="#bf8700"/>
+    <circle cx="20" cy="70" r="2.6" fill="#ffffff"/>
+    <text x="33" y="74" fill="#1f2328" font-size="12" font-weight="600">Flight hardware</text>
+    <text x="206" y="74" fill="#9a6700" font-size="10.5" text-anchor="end">Pending</text>
+    <circle cx="0" cy="52" r="3" fill="#ffffff" stroke="#afb8c1" stroke-width="1.5"/>
+  </g>
+
+  <!-- Subtle legend -->
+  <circle cx="34" cy="197" r="4.5" fill="#1a7f37"/>
+  <text x="44" y="201" fill="#656d76" font-size="10.5">Verified (Host / QEMU / Sim)</text>
+  <circle cx="210" cy="197" r="4.5" fill="#bf8700"/>
+  <text x="220" y="201" fill="#656d76" font-size="10.5">Pending physical board</text>
 </svg>
