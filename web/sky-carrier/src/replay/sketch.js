@@ -7,22 +7,22 @@ export function createSketch(scene) {
   const group = new T.Group();
   group.visible = false;
   scene.add(group);
-  const markerGeometry = new T.OctahedronGeometry(1.1);
-  const markerMaterial = new T.MeshBasicMaterial({ color: '#9dedff' });
+  const markerGeometry = new T.OctahedronGeometry(0.9);
+  const markerMaterial = new T.MeshBasicMaterial({ color: '#8cb4d2' });
   const points = new T.Group();
   group.add(points);
   const route = new Line2(new LineGeometry(), new LineMaterial({
-    color: '#00f0ff', linewidth: 2.4, depthWrite: false,
+    color: '#5c8cb5', linewidth: 1.6, depthWrite: false,
   }));
   route.visible = false;
   group.add(route);
-  const cursor = new T.Mesh(new T.OctahedronGeometry(0.8), new T.MeshBasicMaterial({
-    color: '#adcaff', wireframe: true,
+  const cursor = new T.Mesh(new T.OctahedronGeometry(0.7), new T.MeshBasicMaterial({
+    color: '#7e8897', transparent: true, opacity: 0.65,
   }));
   cursor.visible = false;
   group.add(cursor);
-  const probe = new T.Mesh(new T.SphereGeometry(1.4, 16, 10), new T.MeshBasicMaterial({
-    color: new T.Color('#80ffd7').multiplyScalar(1.4),
+  const probe = new T.Mesh(new T.SphereGeometry(1.1, 14, 10), new T.MeshBasicMaterial({
+    color: '#8cb4d2',
   }));
   probe.visible = false;
   group.add(probe);
