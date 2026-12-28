@@ -229,6 +229,7 @@ export function createScene(host, onDirty = () => {}) {
   const opening = new T.Vector3();
   const desired = new T.Vector3();
   const desiredFocus = new T.Vector3();
+  const orbitOffset = new T.Vector3(54, 125, 84);
   const direction = new T.Vector3();
   const forward = new T.Vector3(0, 0, -1);
   const projected = new T.Vector3();
@@ -380,7 +381,7 @@ export function createScene(host, onDirty = () => {}) {
         desired.y += 0.2;
         desiredFocus.copy(sample.subject);
       } else if (mode === 'orbit') {
-        desired.copy(desiredFocus).add(new T.Vector3(54, 125, 84));
+        desired.copy(desiredFocus).add(orbitOffset);
       } else {
         const heading = headingAxis.copy(direction).setY(0).normalize();
         side.crossVectors(up, heading);
