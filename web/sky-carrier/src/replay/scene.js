@@ -13,7 +13,7 @@ const unitRed = '#b85454';
 const seekerSage = '#5c7e6d';
 const alertRed = '#b85454';
 const sampleRate = 20;
-const TAIL_SAMPLES = 36;
+const TAIL_SAMPLES = 260;
 
 function addGrid(scene) {
   const grid = new T.GridHelper(340, 34, '#222a36', '#151b23');
@@ -388,7 +388,7 @@ export function createScene(host) {
         desiredFocus.copy(sample.observer).lerp(sample.subject, 0.43 + 0.16 * pass);
         const halfFov = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
         const fit = Math.min(1.65, camera.aspect) * halfFov;
-        const distance = Math.max(21, (sample.range * (0.75 + 0.4 * pass) + 4.3) / fit);
+        const distance = Math.max(54, (sample.range * (0.78 + 0.35 * pass) + 14) / fit);
         desired.copy(desiredFocus).addScaledVector(chaseOffset, distance);
         const departure = T.MathUtils.smoothstep(sample.time, 0, 1.5);
         if (departure < 1) {

@@ -619,5 +619,12 @@ try {
   notify(`Could not load default replay: ${error.message}`);
 }
 spawnEngagement(true);
+const initParams = new URLSearchParams(location.search);
+if (initParams.has('seed')) launchEngagement(Number(initParams.get('seed')) || 42, false);
+if (initParams.has('t') && engagement) {
+  engagementTime = Math.min(engagement.duration, Math.max(0, Number(initParams.get('t')) || 0));
+  hud.scrub.value = engagementTime;
+  hud.time.textContent = timecode(engagementTime);
+}
 runExperiment();
 requestAnimationFrame(animate);
