@@ -69,8 +69,20 @@ Stage 1 파이프라인(`run_6dof_visual_sim.py`, `dt = 20 ms`, `latency = 35 ms
 | **`pursuit_occlusion`** (`Masked GMC` + `ORU` + `InEKF` coasting) | 155 (`3.10 s`) | **`1.53 m`** | — | **20프레임 차폐 → `t = 1.14 s`에 `ID:1` 재포착** |
 | **`obstacle_avoidance`** (`Vector PNG` + `ZEM`, `R_safe = 6.0 m`) | 165 (`3.30 s`) | **`1.59 m`** | **`2.83 m`** | 기둥(`r = 1.2 m`) 우회 후 표적 수렴 |
 
-> Panel C에서 차폐 구간(`0.74–1.12 s`, 노란 음영) 동안 관측 없이 `InEKF`가 예측만으로 코스팅하며 오차가 `1.88 m`까지 상승했다가, `1.14 s` 재포착 이후(`t ≥ 1.5 s`) 평균 **`0.22 m`**(`0.11–0.26 m`)로 수렴합니다.  
-> 브라우저에서 파라미터(`FOV`, `Latency`, `Guidance Law`, `Evasion G`)를 바꿔보려면 [Three.js + `core.wasm` 샌드박스](https://lampseeker-github-io.pages.dev/demos/guidance/)를 열어보세요.
+> Panel C에서 차폐 구간(`0.74–1.12 s`, 노란 음영) 동안 관측 없이 `InEKF`가 예측만으로 코스팅하며 오차가 `1.88 m`까지 상승했다가, `1.14 s` 재포착 이후(`t ≥ 1.5 s`) 평균 **`0.22 m`**(`0.11–0.26 m`)로 수렴합니다.
+
+### 브라우저 샌드박스 유도 법칙 비교 (`sim.js` 실측)
+
+3계층 비주기 회피 표적(`Centripetal Catmull-Rom Spline` + 3-옥타브 `Perlin FBM` + `Singer / Random Telegraph`, 발진 원점 `(0, 12, 0)` 수렴)을 대상으로 **`30 Hz / 33 ms` 지연 비전 + `τ = 55 ms` 1차 오토파일럿 지연 + `14 G` 제한** 조건(`seed = 101..115`, 명중 반경 `2.00 m`)에서 실측한 결과입니다.
+
+| 유도 법칙 | 명중률 | 평균 최근접 거리 | 최대 하중 |
+| :--- | :---: | :---: | :---: |
+| **`PP` (순수추격)** | `3 / 15` | `3.33 m` | `13.8 G` |
+| **`PNG` (비례항법)** | `14 / 15` | `1.95 m` | `14.7 G` |
+| **`APN` (보강 비례항법)** | **`14 / 15`** | **`1.87 m`** | `14.6 G` |
+
+> 유일한 빗나감(`seed = 115`)은 `rng = 5.1 m` 초근접 구간에서 표적이 `160°` 화각을 벗어난 `OUT_OF_FOV`로, 최근접 거리는 **`2.10 m`**(명중 반경에서 `10 cm` 차이)였습니다.  
+> 브라우저에서 직접 `순수추격 / PNG / APN`, `FOV`, `Latency`, `Evasion G`를 바꿔 실험하려면 [Three.js + `core.wasm` 샌드박스](https://lampseeker-github-io.pages.dev/demos/guidance/)를 열어보세요.
 
 ---
 
