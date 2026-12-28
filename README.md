@@ -1,116 +1,198 @@
+<div align="center">
+
 # TEST_Guidance
 
-비행 시뮬레이션에서 여러 기체가 대형을 유지하고 장애물을 피하는 과정을 실험합니다. **SkyCarrier**는 Unreal Engine 5.8에서 동작하며, 별도의 C++ 학습기로 정책을 훈련하고 같은 코스를 게임 안에서 재현할 수 있습니다.
+**유도·추정·추적 알고리즘을 공부하며 Python → C++20 → ESP32-S3(Zero Heap)까지 단계별로 내려가며 구현·검증한 저장소**
 
-[SkyCarrier 설치와 조작](unreal/SkyCarrier/README.md) · [비행 비교 재생](unreal/SkyCarrier/Tests/policies/formation/replay.html) · [평가 데이터](unreal/SkyCarrier/Tests/policies/formation/holdout.csv) · [Python과 C++ 실험](doc/simulation.md)
+</div>
 
-![통신이 끊긴 같은 코스에서 새 정책은 장애물을 통과하고 기존 정책은 접촉하는 장면](unreal/SkyCarrier/Tests/policies/formation/comparison.png)
+> **프로젝트 한눈에 보기**
+> 1. **Python (`guidance_pipeline/`)** — 탐지(`YOLO26`), 추적(`OC-SORT + GMC`), 상태 추정(`SE₂(3) InEKF / KalmanNet`), 3D 유도(`Vector PNG / TPNG / APN + ZEM`) 수식을 직접 구현하고 6-DoF 합성 카메라 환경에서 검증
+> 2. **C++20 (`src/cpp/`)** — 동일 파이프라인을 PC용 C++20(OpenCV·Eigen)으로 이식해 Python 결과와 비교 검증 (`run_6dof_sim.cpp`, `benchmark_pipeline.cpp`)
+> 3. **임베디드 MCU (`src/cpp/core/` + `firmware/`)** — OpenCV·ONNX·예외·힙 할당을 모두 제거하고 정적 풀 기반으로 축소해 `XIAO ESP32-S3` + `Grove Vision AI V2 (OV5647 160°)` 2보드 UART 구조로 통합 (**QEMU 검증 완료 · 실물 시험 대기**)
 
-## 먼저 비행 기록 보기
+<div align="center">
 
-저장소를 내려받은 뒤 아래 명령을 루트의 PowerShell에서 실행하면 브라우저에서 두 정책을 같은 시간축으로 비교할 수 있습니다. 재생 파일에는 비행 기록이 포함되어 있어 엔진이나 서버가 필요 없습니다.
+[폐루프 시뮬레이션 결과](#폐루프-시뮬레이션-결과) · [3단계 구현 비교](#3단계-구현-비교) · [검증 현황](#검증-현황) · [ESP32-S3 실측](#esp32-s3-실측-벤치마크-qemu) · [빌드·테스트](#빌드-및-테스트) · [라이브 3D 샌드박스](https://lampseeker.github.io/demos/guidance/)
 
-```powershell
-Start-Process .\unreal\SkyCarrier\Tests\policies\formation\replay.html
+<br/>
+
+<img src="docs/media/pipeline-architecture.svg" alt="Autonomous Vision-Guided Interception Pipeline: YOLO26, OC-SORT+GMC, SE2(3) Right-InEKF, 3D PNG/TPNG/ZEM" width="960" />
+
+</div>
+
+> **저장소 분리 안내:** Unreal Engine 5.8 서울 상공 아스널 버드·군집 HMARL 시뮬레이터는 별도 저장소 **[LampSeeker/SkyCarrier](https://github.com/LampSeeker/SkyCarrier)** 로 커밋 이력을 보존해 분리되었습니다.
+
+---
+
+## 3단계 구현 비교
+
+| 단계 | 디렉터리 | 목적 | 의존성 / 제약 | 검증 상태 |
+| :--- | :--- | :--- | :--- | :---: |
+| **1. Python (알고리즘 구현)** | `guidance_pipeline/` | 수식·필터·유도 법칙 이해 및 6-DoF 폐루프 검증 | NumPy, OpenCV | **Verified (Sim)** |
+| **2. C++20 (성능·구조 이식)** | `src/cpp/` | 동일 모듈 1–4를 C++20으로 포팅해 Python 대비 동작 확인 | Eigen3, OpenCV, ONNX (선택) | **Verified (Host)** |
+| **3. MCU 코어 (하드웨어 적합화)** | `src/cpp/core/` + `firmware/` | 실제 프로세서(XIAO ESP32-S3 + Grove Vision AI V2) 제약 반영 | **힙 `0 B` · 예외 `0` · OpenCV 제외**, `float` 기본 | **Verified (QEMU)** / 실물 대기 |
+
+### 모듈별 매핑 (Python → C++20 → MCU Core)
+
+| 모듈 | Stage 1 · Python | Stage 2 · C++20 | Stage 3 · MCU Core (Zero Heap) | 핵심 수식 · 조정 내용 |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Detection** | `module1_yolo26.py` | `module1_yolo26.hpp` | `firmware/grove_vision_ai_v2/vision_tx_bridge.hpp` | NMS-free Top-K / Dual-Head, `STAL`+`ProgLoss` → 비전 보드 Top-16 필터링 + `CRC16-CCITT` 송신 |
+| **2. Tracking & GMC** | `module2_ocsort_gmc.py` | `module2_ocsort_gmc.hpp` | [src/cpp/core/ocsort_core.hpp](src/cpp/core/ocsort_core.hpp) | `[u,v,a,h,vu,vv,va,vh]`, `OCM`·`ORU` → `16×16×8` 정적 풀, GMC는 외부 `affine_3x3` 선택 입력으로 분리 |
+| **3. State Estimation** | `module3_inekf_kalmannet.py` | `module3_inekf_kalmannet.hpp` | [src/cpp/core/inekf_core.hpp](src/cpp/core/inekf_core.hpp) | `SE₂(3)` 우불변 `InEKF` + 셔터-IMU 지연 보정 → 가중치 없는 `KalmanNet` 제외, 순수 `InEKF` (`816 B`) |
+| **4. 3D Guidance** | `module4_guidance_3d.py` | `module4_guidance_3d.hpp` | [src/cpp/core/guidance_3d_core.hpp](src/cpp/core/guidance_3d_core.hpp) | `a_cmd = N·Vc·(Ω_los × u_r)` (`PNG`/`TPNG`/`APN`), `ZEM` 회피 → 예외 제거, 에러 코드 반환 (`36 B`) |
+| **UART1 Protocol** | — | — | [src/cpp/core/vision_uart_parser.hpp](src/cpp/core/vision_uart_parser.hpp) | `#pragma pack(push, 1)`, `13–365 B`, `0xAA 0x55`, 1바이트 상태 머신 파서 (`384 B`) |
+
+수식 유도 과정은 `doc/` 기술 명세서 4편에 정리되어 있습니다:
+[simulation.md](doc/simulation.md) · `모듈1_YOLO26_및_모듈2_OCSORT_심화기술명세_v2.md` · `모듈3_3D공간변환_InEKF_KalmanNet_심화기술명세.md` · `모듈4_3D비례항법유도_PNG_APN_심화기술명세.md`
+
+---
+
+## 폐루프 시뮬레이션 결과
+
+Stage 1 파이프라인(`run_6dof_visual_sim.py`, `dt = 20 ms`, `latency = 35 ms`, `N = 4.5`, `seed = 42`)을 **실제 실행해 추출한** 6-DoF 추적·차폐·장애물 회피 텔레메트리입니다.
+
+<div align="center">
+  <img src="docs/media/guidance-telemetry.svg" alt="Real 6-DoF closed-loop guidance and SE2(3) InEKF telemetry across occlusion recovery and ZEM obstacle avoidance scenarios" width="960" />
+</div>
+
+| 시나리오 | 스텝 | 최소 표적 거리 | 장애물 최소 여유 | 차폐 / 재포착 |
+| :--- | ---: | ---: | ---: | :--- |
+| **`pursuit_occlusion`** (`Masked GMC` + `ORU` + `InEKF` coasting) | 155 (`3.10 s`) | **`1.53 m`** | — | **20프레임 차폐 → `t = 1.14 s`에 `ID:1` 재포착** |
+| **`obstacle_avoidance`** (`Vector PNG` + `ZEM`, `R_safe = 6.0 m`) | 165 (`3.30 s`) | **`1.59 m`** | **`2.83 m`** | 기둥(`r = 1.2 m`) 우회 후 표적 수렴 |
+
+> Panel C에서 차폐 구간(`0.74–1.12 s`, 노란 음영) 동안 관측 없이 `InEKF`가 예측만으로 코스팅하며 오차가 `1.88 m`까지 상승했다가, `1.14 s` 재포착 이후(`t ≥ 1.5 s`) 평균 **`0.22 m`**(`0.11–0.26 m`)로 수렴합니다.  
+> 브라우저에서 파라미터(`FOV`, `Latency`, `Guidance Law`, `Evasion G`)를 바꿔보려면 [Three.js + `core.wasm` 샌드박스](https://lampseeker.github.io/demos/guidance/)를 열어보세요.
+
+---
+
+## Stage 3: 프로세서 제약에 맞춘 핵심 조정
+
+1. **힙 할당 0 · 예외 0 (`-fno-exceptions -fno-rtti`)**: `std::vector`, `std::map`, `<stdexcept>`, `<random>`, OpenCV, ONNX Runtime을 모두 제거하고 `16 tracks × 16 detections × 8 obs ring` 정적 풀로 재설계했습니다. 소형 고정 행렬(`3×3`, `8×8`, `9×9`)만 Eigen 고정 크기 타입으로 유지했습니다.
+2. **GMC / KalmanNet 분리**: 카메라 영상은 비전 보드에만 있으므로 XIAO 코어에서는 GMC를 제외하고 선택적 `affine_3x3`(미입력 시 항등행렬)만 받도록 분리했습니다. 학습 가중치가 없는 `KalmanNet`도 제외하고 순수 `TargetInEKFCore`만 올립니다.
+3. **`float` 기본 + `double` 패리티 검증**: `-DGUIDANCE_REAL_DOUBLE` 플래그 하나로 동일 소스를 `double`로 컴파일해 비교하며, 30프레임 기준 오차 `2e-6 m/s²`를 확인했습니다.
+4. **이중 보드 바이너리 UART (`921600 bps`, 8N1)**: `std::memcpy` 정렬 안전 언패킹과 `0xAA 0xAA 0x55` 재동기화, CRC16-CCITT 체크섬으로 바이트 분할·노이즈 환경에서도 프레임을 복구합니다.
+
+### 하드웨어 배선
+
+| Grove Vision AI V2 | XIAO ESP32-S3 | 비고 |
+| :--- | :--- | :--- |
+| UART TX | **D1 (`GPIO_NUM_2`, RX)** | 기본 `VISION_UART_RX_PIN` |
+| UART RX | **D0 (`GPIO_NUM_1`, TX)** | 기본 `VISION_UART_TX_PIN` |
+| GND | **GND** | 공통 접지 |
+
+SSCMA / Himax WE2 콜백 연동 예시: [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md)
+
+---
+
+## ESP32-S3 실측 벤치마크 (QEMU)
+
+ESP-IDF v5.5.7 / Xtensa GCC 14.4.0 / `8 MB Flash` / `CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288` 기준입니다. 기준선 기록은 [firmware/xiao_esp32s3/MEMORY.md](firmware/xiao_esp32s3/MEMORY.md)에 있습니다.
+
+| 항목 | 기본 앱 (기준선) | 코어 + UART1 통합 후 | 비고 |
+| :--- | ---: | ---: | :--- |
+| 링크 맵 이미지 크기 | 162,409 B | **275,821 B** | 1 MB 앱 파티션 **~74% 여유** (`size.txt`) |
+| 공유 D/IRAM 사용 | 54,307 B | **107,955 B** | **233,805 B 남음 (31.6% 사용)** |
+| `.bss` | 2,160 B | **50,544 B** | 정적 풀 반영 (힙 할당 0) |
+| 내부 8-bit 힙 여유 (QEMU) | 391,560 B | **328,532 B** | 최소 여유 `328,516 B` · 최대 블록 `262,144 B` |
+| 메인 태스크 스택 최소 여유 | 2,444 B | **5,340 B** | 코어 실행 전 `11,148 B` → 후 `5,340 B` |
+| 1프레임 루프백 시간 (`elapsed_us`) | — | **3,082 µs** | QEMU 단일 트랙 (`parsed=1, crc_err=0, len_err=0`) |
+| 객체 크기 (`float`, 32-bit Xtensa) | — | `OCSORTCore` **46,232 B** · `InEKF` **816 B** · `Ctrl` **36 B** · `Parser` **384 B** | `qemu.log` 실측 |
+| `float` vs `double` 오차 (30프레임) | — | **`2e-6 m/s²`** | WSL–QEMU 차이 `0.0` |
+
+> 위 수치는 QEMU 가상 머신 기준이며, 실물 XIAO ESP32-S3(240 MHz) 주기(Hz)와 Grove Vision AI V2 실물 UART 통신 시험은 별도 검증 대상입니다.
+
+---
+
+## 검증 현황
+
+| 계층 | 내용 | 상태 | 근거 |
+| :--- | :--- | :---: | :--- |
+| **Stage 1 · Python** | 모듈 1~4 + `Quadrotor6DoF` 6-DoF 시뮬레이션 | **Verified (Sim)** | 위 텔레메트리 실측 (`1.53 m` / `1.59 m`), `unittest` |
+| **Stage 2 · C++20** | PC/WSL C++20 포팅 및 Python 대조 (`benchmark_pipeline.cpp`) | **Verified (Host)** | `src/cpp/` 빌드·테스트 |
+| **Stage 3 · MCU 코어** | `OCSORTCore` · `TargetInEKFCore` · `GuidanceController3DCore` | **Verified (Host)** | `-fno-exceptions -fno-rtti`, `float`/`double` 오차 `2e-6 m/s²` |
+| **UART 프로토콜** | `VisionTxBridge` ↔ `VisionUartParser` (`0xAA 0x55`, CRC16-CCITT) | **Verified (Host)** | 정상/분할/노이즈/CRC 오류 테스트 통과 |
+| **XIAO ESP32-S3 펌웨어** | ESP-IDF v5.5.7 빌드 + UART1 루프백 + 파이프라인 실행 | **Verified (QEMU)** | `elapsed_us=3,082 µs`, 스택 여유 `5,340 B`, WSL–QEMU 차이 `0.0` |
+| **브라우저 샌드박스** | Three.js + `core.wasm`, `Pure Pursuit / PNG / APN` | **Sim (Live)** | `node --test` 7/7 통과, [라이브 데모](https://lampseeker.github.io/demos/guidance/) |
+| **실물 보드 시험** | 240 MHz XIAO 실측 주기(Hz), Grove Vision AI V2 실물 UART 송수신 | **Pending HW** | 배선 가이드·송신 브리지 헤더 준비 완료 |
+
+---
+
+## 저장소 구조
+
+```text
+TEST_Guidance/
+├─ guidance_pipeline/            # Stage 1: Python 참조 구현 (모듈 1~4 + 6-DoF)
+├─ src/cpp/                      # Stage 2: PC용 C++20 이식 및 벤치마크
+│  └─ core/                      # Stage 3: 힙·예외 없는 MCU 코어 및 UART 프로토콜/파서
+├─ firmware/
+│  ├─ xiao_esp32s3/              # ESP-IDF 펌웨어, UART1 루프백, MEMORY.md
+│  └─ grove_vision_ai_v2/        # Himax WE2 / SSCMA 송신 브리지 헤더 및 배선 가이드
+├─ web/sky-carrier/              # Three.js + core.wasm 실시간 3D 요격 샌드박스
+├─ docs/media/                   # README 아키텍처·텔레메트리 SVG
+├─ tests/                        # C++ 코어/UART, Python, Node 단위 테스트
+├─ doc/                          # 모듈 1~4 심화 기술 명세서 & simulation.md
+└─ runtime/                      # Docker 실행 환경 및 PX4/ROS 2 참고 문서
 ```
 
-**통신 단절**과 **통신 복구** 버튼으로 두 구간을 비교해 보세요. 기본 시드 900000에서는 26.5초에 편대 통신이 끊기고 34.9초에 복구됩니다. 41초에는 한 기체가 이탈하고 남은 세 대가 빈자리를 채웁니다.
+---
 
-## Unreal에서 실행하기
+## 빌드 및 테스트
 
-Windows, Unreal Engine 5.8, Visual Studio C++ 게임 개발 도구가 필요합니다. 먼저 [설치 안내](unreal/SkyCarrier/README.md#처음-실행하기)에 따라 Cesium 플러그인을 설치하세요. 편대 실험에는 Cesium ion 토큰이 필요 없습니다.
-
-```powershell
-.\Start-SkyCarrier.cmd -FormationLab -FormationOutage
-```
-
-| 키 | 편대 학습장에서 하는 일 |
-|---|---|
-| 5 / 6 | 동일한 통신 단절을 새 정책 / 기존 정책으로 실행 |
-| 7 / 8 / 9 | 새 정책에서 정상 통신 / 경고만 차단 / 전체 차단 비교 |
-| Space / R | 일시정지·재개 / 같은 시드로 재시작 |
-| N / H | 다음 시드 / 기본·확장 조건 전환 |
-
-기본 게임은 `.\Start-SkyCarrier.cmd`로 실행합니다. 편대 실험과 게임의 3계층 학습 모델은 서로 별도로 동작합니다.
-
-## 편대 실험 결과
-
-같은 시드 512개를 기본·확장 조건에서 각각 평가했습니다. 일시 단절 실험에서는 통신 복구 후 평균 상대 위치 오차가 1초 연속 10m 미만이 되어야 재합류로 판정합니다.
-
-| 일시 단절 실험 | 통과 횟수 | 평균 재합류 시간 | 최소 장애물 여유 |
-|---|---:|---:|---:|
-| 기존 협동 정책 | 454 / 1,024 | 2.81초 | −49.52m |
-| 경고 기억과 회피 규칙을 적용한 초기 정책 | 1,024 / 1,024 | 3.01초 | 20.51m |
-| 160세대 중 검증 손실이 가장 낮은 140세대 | 1,024 / 1,024 | 2.71초 | 17.62m |
-
-음수는 장애물과 접촉했음을 뜻합니다. 접촉 후에도 비행을 기록하므로 실패한 코스에도 재합류 시간이 있습니다. 추가 학습으로 재합류가 빨라졌고 최소 여유는 줄었습니다. 이 실험은 고정된 V자 대형에서 편대 전체의 통신이 한 번 끊기는 상황을 다룹니다.
-
-[시드별 기록](unreal/SkyCarrier/Tests/policies/formation/holdout-episodes.csv) · [학습 곡선 데이터](unreal/SkyCarrier/Tests/policies/formation/resilient-train.csv) · [판정 기준과 한계](unreal/SkyCarrier/README.md#통신-단절과-복구)
-
-## 대형 선택과 자리 배정
-
-`-FormationLab -FormationChoice`는 네 대가 세 관측 구역을 지나는 별도 39초 코스입니다. `1`은 규칙, `2`는 무작위 초기화 후 강화학습, `3`은 모방 후 강화학습입니다. 같은 하위 비행 제어기를 사용하고, 구간마다 V자·일렬·횡렬과 기체별 자리를 함께 선택합니다.
-
-```powershell
-.\Start-SkyCarrier.cmd -FormationLab -FormationChoice
-```
-
-[실험 방법과 교범 적용 범위](unreal/SkyCarrier/Tests/FormationChoice.md) · [브라우저 재생과 학습 곡선](unreal/SkyCarrier/Tests/policies/choice/replay.html) · [새 시드 평가](unreal/SkyCarrier/Tests/policies/choice/summary.csv)
-
-## 분산 측량과 비행 기록
-
-네 기체가 세 구역을 나눠 맡습니다. 12초에 카메라 하나가 고장 나면 담당을 다시 정하고, 23~35초에는 통신 없이 마지막 배정을 유지합니다. 두 차례 선회해 124초에 출발 지점 상공으로 복귀합니다.
-
-```powershell
-.\Start-SkyCarrier.cmd -FormationLab -SurveyTeam
-```
-
-`1` 분산 배정, `2` 첫 배정 고정, `3` 메시지 차단을 같은 시드에서 비교할 수 있습니다. 브라우저에서는 학습 전 정책도 볼 수 있습니다. 리플레이 파일을 로컬에 저장해 열면 외부 연결 없이 재생됩니다.
-
-[비행 리플레이](unreal/SkyCarrier/Tests/policies/survey/replay.html) · [측량 결과와 비행 모델의 한계](unreal/SkyCarrier/Tests/SurveyTeam.md) · [급감속과 후진 검사](unreal/SkyCarrier/Tests/policies/survey/motion.csv) · [대형 선택 초기화 5회 비교](unreal/SkyCarrier/Tests/policies/choice/seeds.csv)
-
-### 고도까지 고르는 3D 측량
-
-위 코스는 목표 고도가 모두 같아 좌우 구역만 고릅니다. `-SurveyTerrain`은 구역마다 지면 높이와 폭이 다르고 기둥 위로 넘을 수 있는 코스입니다. 드론은 구역과 고도 45·80·125m를 함께 고릅니다.
-
-```powershell
-.\Start-SkyCarrier.cmd -FormationLab -SurveyTerrain
-```
-
-`1` 학습한 정책, `2` 촬영 식을 아는 규칙, `3` 고도 고정을 비교할 수 있습니다. 학습한 정책은 평가 비행 512회를 모두 통과했고 고도 고정보다 촬영 품질이 높았습니다. 규칙보다는 비용이 약 0.7% 높았습니다.
-
-[실험 방법과 한계](unreal/SkyCarrier/Tests/SurveyTerrain.md) · [평가 결과](unreal/SkyCarrier/Tests/policies/terrain/summary.csv)
-
-## 테스트와 재학습
-
-다음 명령은 저장소 루트 기준입니다. C++ 회귀 테스트에는 Visual Studio와 Unreal의 Eigen 헤더가 필요합니다. 편대 학습기와 재생 보고서 생성에는 Visual Studio C++와 Python 3이 필요합니다.
-
-```powershell
-.\unreal\SkyCarrier\Tests\run.cmd
-.\unreal\SkyCarrier\Tests\train_formation.cmd
-```
-
-재학습 결과는 `unreal/SkyCarrier/Intermediate/TrainingFormation/run/`에 저장됩니다. 게임에 포함된 가중치는 자동으로 바뀌지 않습니다.
+### Stage 1: Python 6-DoF 시뮬레이션 & 테스트
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install numpy opencv-python
+.\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-node --test tests/board_lab.test.cjs
 ```
 
-ONNX 모델과 예제 영상은 별도 자료입니다. 파일이 없으면 관련 테스트는 건너뜁니다.
+### Stage 3: 임베디드 코어 & UART 단위 테스트 (WSL / Linux)
 
-## 다른 실험과 문서
+```bash
+g++ -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti -ffp-contract=off \
+  -I/usr/include/eigen3 -Isrc/cpp/core \
+  tests/test_guidance_core.cpp src/cpp/core/guidance_3d_core.cpp \
+  src/cpp/core/inekf_core.cpp src/cpp/core/ocsort_core.cpp \
+  -o /tmp/test_guidance_core && /tmp/test_guidance_core
 
-| 경로 | 내용 |
-|---|---|
-| [Python·C++ 시뮬레이션](doc/simulation.md) | 인식, 추적, 상태 추정, 6자유도 시뮬레이션, 계산 시간 비교 |
-| [브라우저 데모](web/sky-carrier/README.md) | React Three Fiber와 Rapier로 만든 독립 실행 예제 |
-| [XIAO ESP32-S3](firmware/xiao_esp32s3/README.md) | 보드 실험과 QEMU 부팅 확인 |
-| [로컬 실행 환경](runtime/README.md) | Docker 실행과 외부 의존성 |
-| [PX4 시뮬레이션](README_PX4_SIM.md) | Gazebo와 ROS 2 연동 환경 |
+g++ -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti -ffp-contract=off \
+  -I/usr/include/eigen3 -Isrc/cpp/core -Ifirmware/grove_vision_ai_v2 \
+  tests/test_vision_tx_bridge.cpp src/cpp/core/vision_uart_parser.cpp \
+  -o /tmp/test_vision_tx_bridge && /tmp/test_vision_tx_bridge
 
-## 브랜치 운영
+g++ -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti -ffp-contract=off \
+  -I/usr/include/eigen3 -Isrc/cpp/core \
+  tests/test_vision_uart_parser.cpp src/cpp/core/vision_uart_parser.cpp \
+  -o /tmp/test_vision_uart_parser && /tmp/test_vision_uart_parser
+```
 
-개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다. 배포 준비는 `release/*`, 배포된 버전의 긴급 수정은 `hotfix/*`에서 진행합니다. 배포 이력은 `main`에 보관합니다.
+### XIAO ESP32-S3 펌웨어 빌드 & QEMU 스모크 테스트
+
+```powershell
+.\Build-XIAO.cmd
+```
+
+또는 WSL에서:
+
+```bash
+bash firmware/xiao_esp32s3/build.sh --test
+```
+
+### 브라우저 3D 샌드박스 (Three.js + Vite)
+
+```bash
+cd web/sky-carrier
+node --test tests/sim.test.js tests/vision.test.js
+npm run dev              # http://127.0.0.1:5173/replay.html
+npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
+```
+
+---
+
+## 관련 저장소 & 문서
+
+- **분리된 저장소**: [LampSeeker/SkyCarrier](https://github.com/LampSeeker/SkyCarrier) (UE 5.8 서울 상공 아스널 버드·군집 HMARL)
+- **문서**: [doc/simulation.md](doc/simulation.md) · [web/sky-carrier/README.md](web/sky-carrier/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
+- **브랜치**: 개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다.

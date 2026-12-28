@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 310" width="980" height="310" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>
+<rect width="980" height="310" fill="#0d1117" rx="10"/>
+<rect x="18" y="54" width="198" height="176" rx="10" fill="none" stroke="#1f3b4d" stroke-width="1" stroke-dasharray="5,4"/>
+<text x="26" y="46" fill="#38bdf8" font-size="10" font-weight="600">EDGE VISION · Grove AI V2 (WE2)</text>
+<rect x="246" y="54" width="716" height="176" rx="10" fill="none" stroke="#1f4438" stroke-width="1" stroke-dasharray="5,4"/>
+<text x="256" y="46" fill="#34d399" font-size="10" font-weight="600">MCU CORE · XIAO ESP32-S3 (C++20 · Zero Heap · -fno-exceptions -fno-rtti)</text>
+<text x="18" y="26" fill="#e6edf3" font-size="15.5" font-weight="700">Autonomous Vision-Guided Interception Pipeline (Modules 1–4)</text>
+<rect x="30" y="68" width="174" height="146" rx="8" fill="#131922" stroke="#38bdf8" stroke-width="1.4"/>
+<rect x="30" y="68" width="174" height="4" rx="2" fill="#38bdf8"/>
+<text x="42" y="90" fill="#38bdf8" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 1 · VISION</text>
+<text x="42" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">YOLO26 + UART TX</text>
+<text x="42" y="128" fill="#8b949e" font-size="10.2">OV5647 160° (30 Hz / ~33 ms)</text>
+<text x="42" y="144" fill="#8b949e" font-size="10.2">NMS-free Top-K / Dual-Head</text>
+<text x="42" y="160" fill="#8b949e" font-size="10.2">STAL + ProgLoss (Host)</text>
+<text x="42" y="176" fill="#8b949e" font-size="10.2">Packed 0xAA 0x55 packet</text>
+<text x="42" y="192" fill="#8b949e" font-size="10.2">CRC16-CCITT (13–365 B)</text>
+<rect x="260" y="68" width="210" height="146" rx="8" fill="#131922" stroke="#a78bfa" stroke-width="1.4"/>
+<rect x="260" y="68" width="210" height="4" rx="2" fill="#a78bfa"/>
+<text x="272" y="90" fill="#a78bfa" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 2 · TRACKING</text>
+<text x="272" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">OC-SORT + GMC</text>
+<text x="272" y="128" fill="#8b949e" font-size="10.2">UART1 Parser (1-B FSM, 384 B)</text>
+<text x="272" y="144" fill="#8b949e" font-size="10.2">State: [u, v, a, h, vu, vv, va, vh]</text>
+<text x="272" y="160" fill="#8b949e" font-size="10.2">OCM direction + ORU recovery</text>
+<text x="272" y="176" fill="#8b949e" font-size="10.2">Static pool: 16 × 16 × 8 ring</text>
+<text x="272" y="192" fill="#8b949e" font-size="10.2">Optional affine_3x3 (GMC ext.)</text>
+<rect x="500" y="68" width="210" height="146" rx="8" fill="#131922" stroke="#34d399" stroke-width="1.4"/>
+<rect x="500" y="68" width="210" height="4" rx="2" fill="#34d399"/>
+<text x="512" y="90" fill="#34d399" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 3 · ESTIMATION</text>
+<text x="512" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">SE₂(3) Right-InEKF</text>
+<text x="512" y="128" fill="#8b949e" font-size="10.2">State: (R, v, p) ∈ SE₂(3)</text>
+<text x="512" y="144" fill="#8b949e" font-size="10.2">Bearing-only + depth aid</text>
+<text x="512" y="160" fill="#8b949e" font-size="10.2">Shutter–IMU rot. compensation</text>
+<text x="512" y="176" fill="#8b949e" font-size="10.2">Latency-aware lead predict</text>
+<text x="512" y="192" fill="#8b949e" font-size="10.2">Pure InEKF (816 B, no KNet)</text>
+<rect x="740" y="68" width="210" height="146" rx="8" fill="#131922" stroke="#f97316" stroke-width="1.4"/>
+<rect x="740" y="68" width="210" height="4" rx="2" fill="#f97316"/>
+<text x="752" y="90" fill="#f97316" font-size="9.5" font-weight="700" letter-spacing="0.5">MODULE 4 · GUIDANCE</text>
+<text x="752" y="108" fill="#e6edf3" font-size="12.5" font-weight="700">3D PNG / TPNG / ZEM</text>
+<text x="752" y="128" fill="#8b949e" font-size="10.2">a_cmd = N · Vc · (Ω_los × u_r)</text>
+<text x="752" y="144" fill="#8b949e" font-size="10.2">Vector PNG / TPNG / APN</text>
+<text x="752" y="160" fill="#8b949e" font-size="10.2">Range-free LOS rate mode</text>
+<text x="752" y="176" fill="#8b949e" font-size="10.2">ZEM obstacle avoidance</text>
+<text x="752" y="192" fill="#8b949e" font-size="10.2">Output: T_des, ω_des (36 B)</text>
+<line x1="204" y1="141" x2="260" y2="141" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arr)"/><text x="232.0" y="131.0" fill="#8b949e" font-size="9.2" text-anchor="middle">921.6k</text>
+<line x1="470" y1="141" x2="500" y2="141" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="710" y1="141" x2="740" y2="141" stroke="#34d399" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="30" y="246" width="920" height="46" rx="8" fill="#111827" stroke="#283241" stroke-width="1"/>
+<text x="48" y="266" fill="#e6edf3" font-size="11" font-weight="600">Verification &amp; Sim Layers:</text>
+<text x="215" y="266" fill="#38bdf8" font-size="10.5">● PC/WSL g++ (-fno-exceptions)</text>
+<text x="415" y="266" fill="#34d399" font-size="10.5">● ESP-IDF v5.5.7 QEMU (3,082 µs)</text>
+<text x="635" y="266" fill="#f97316" font-size="10.5">● Three.js + core.wasm Sandbox</text>
+<text x="845" y="266" fill="#a78bfa" font-size="10.5">● 6-DoF / PX4</text>
+<text x="48" y="283" fill="#8b949e" font-size="9.8">Object sizes (32-bit Xtensa, float): OCSORTCore 46,232 B · TargetInEKFCore 816 B · GuidanceController3DCore 36 B · VisionUartParser 384 B · Heap: 0 B · float/double Δ = 2e-6 m/s²</text>
+</svg>
