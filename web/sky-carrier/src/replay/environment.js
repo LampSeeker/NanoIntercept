@@ -48,7 +48,7 @@ export function createSkyDome() {
 
 export function addLandscape(scene) {
   const size = 900;
-  const terrain = new T.PlaneGeometry(size, size, 128, 128).rotateX(-Math.PI / 2);
+  const terrain = new T.PlaneGeometry(size, size, 64, 64).rotateX(-Math.PI / 2);
   const coords = terrain.attributes.position;
   for (let i = 0; i < coords.count; i++) {
     const x = coords.getX(i), z = coords.getZ(i);
@@ -73,34 +73,16 @@ export function addLandscape(scene) {
       varying vec3 vPos;
       uniform vec3 horizonColor;
 
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-      }
-      float fbm(vec2 p) {
-        float v = 0.0, a = 0.5;
-        for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
-        return v;
-      }
       float gridLine(float coord) {
         float d = max(fwidth(coord), 0.0001);
         return (1.0 - smoothstep(0.0, d * 1.1, abs(fract(coord + 0.5) - 0.5))) * (1.0 - smoothstep(0.35, 0.9, d));
       }
 
       void main() {
-        vec2 uv = vPos.xz * 0.022;
-        float n1 = fbm(uv);
-        float n2 = fbm(uv * 2.8 + vec2(4.2, -1.9));
-        vec3 c0 = vec3(0.038, 0.047, 0.064);
-        vec3 c1 = vec3(0.050, 0.061, 0.082);
-        vec3 c2 = vec3(0.064, 0.077, 0.100);
-        vec3 baseColor = mix(c0, c1, smoothstep(0.42, 0.72, n1));
-        baseColor = mix(baseColor, c2, smoothstep(0.48, 0.78, n2) * 0.35);
+        // Lightweight flat elevation ramp + monochrome contours/grid (zero per-pixel fbm noise).
+        float elev = clamp((vPos.y + 3.0) * 0.14, 0.0, 1.0);
+        vec3 baseColor = mix(vec3(0.036, 0.045, 0.062), vec3(0.060, 0.072, 0.095), elev);
 
-        // Monochrome single-tone contour and coordinate grid lines.
         float contour = gridLine(vPos.y * 0.55);
         float minorGrid = max(gridLine(vPos.x * 0.05), gridLine(vPos.z * 0.05));
         float majorGrid = max(gridLine(vPos.x * 0.01), gridLine(vPos.z * 0.01));

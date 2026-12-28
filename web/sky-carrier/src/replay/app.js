@@ -74,6 +74,8 @@ let engagementTime = 0;
 let autoNextTimer = 0;
 let currentSeed = Math.floor(Date.now() % 100000);
 let mountedPanel = null;
+let needsRender = true;
+const markDirty = () => { needsRender = true; };
 
 function notify(message) {
   const txt = message || (!scene ? 'WebGL is unavailable.' : '');
@@ -124,6 +126,7 @@ function launchEngagement(seed, autoPlay = true) {
   hud.scrub.max = engagement.duration;
   hud.scrub.value = 0;
   if (replay) showGaps();
+  markDirty();
   if (autoPlay) setPlaying(true);
 }
 
@@ -361,6 +364,7 @@ function mountPanel() {
     get(id)?.addEventListener('click', () => {
       overlays[key] = !overlays[key];
       scene?.setOptions({ ...overlays });
+      markDirty();
       syncMountedPanel();
     });
   }
@@ -495,6 +499,7 @@ function setMode(value) {
   for (const btn of viewButtons) btn.setAttribute('aria-pressed', String(btn.dataset.view === mode));
   hud.sensorGuide.hidden = mode !== 'sensor' || drawing;
   scene?.setMode(mode);
+  markDirty();
 }
 
 function setDrawing(enabled) {
@@ -539,6 +544,7 @@ hud.scrub.addEventListener('input', () => {
   if (engagement) engagementTime = Math.min(engagement.duration, Math.max(0, hud.scrub.valueAsNumber));
   hud.time.textContent = timecode(engagementTime);
   if (replay) seek((engagementTime / Math.max(engagement?.duration || 1, 1)) * lastTime());
+  markDirty();
 });
 
 document.addEventListener('keydown', (event) => {
@@ -579,22 +585,26 @@ function animate(now) {
       } else if (engagementTime >= engagement.duration) {
         spawnEngagement(true);
       }
+      needsRender = true;
     }
-    const sample = engagement.sampleAt(engagementTime);
-    if (sample) {
-      sample.contactTime = engagement.contactTime;
-      sample.runEnded = engagementTime >= engagement.duration - 0.05;
-      if (scene) {
-        const vision = {
-          nose: sample.nose,
-          angle: sample.angle,
-          inside: sample.inside,
-          detection: sample.detection,
-          age: sample.detectionAgeMs,
-          offset: sample.detection ? sample.detection.distanceTo(sample.subject) : null,
-        };
-        scene.frame(sample, delta, !reducedMotion.matches, vision);
-        instruments(sample, vision, mode);
+    if (needsRender) {
+      needsRender = false;
+      const sample = engagement.sampleAt(engagementTime);
+      if (sample) {
+        sample.contactTime = engagement.contactTime;
+        sample.runEnded = engagementTime >= engagement.duration - 0.05;
+        if (scene) {
+          const vision = {
+            nose: sample.nose,
+            angle: sample.angle,
+            inside: sample.inside,
+            detection: sample.detection,
+            age: sample.detectionAgeMs,
+            offset: sample.detection ? sample.detection.distanceTo(sample.subject) : null,
+          };
+          scene.frame(sample, delta, !reducedMotion.matches, vision);
+          instruments(sample, vision, mode);
+        }
       }
     }
   }
@@ -602,7 +612,7 @@ function animate(now) {
 }
 
 try {
-  scene = createScene(hud.viewport);
+  scene = createScene(hud.viewport, markDirty);
   instruments = createInstruments(scene);
 } catch (error) {
   console.warn('3D viewport initialization failed', error);
