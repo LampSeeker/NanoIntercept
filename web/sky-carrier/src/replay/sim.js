@@ -478,6 +478,15 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
 
   const finalDuration = frames.length > 0 ? frames[frames.length - 1].time : 1.0;
   const outcome = contactTime !== null ? 'HIT' : (hadFovLoss ? 'OUT_OF_FOV' : 'MISSED');
+  // Reusable scratch sample avoids allocating 5 Vector3s + 1 object every animation frame.
+  const sampleOut = {
+    observer: new Vector3(),
+    subject: new Vector3(),
+    observerVelocity: new Vector3(),
+    subjectVelocity: new Vector3(),
+    nose: new Vector3(),
+    closest: closestRange,
+  };
   return {
     seed,
     evadeModel: 'spline+fbm+singer',
@@ -508,24 +517,33 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       const f0 = frames[i0];
       const f1 = frames[i1];
       const a = i1 === i0 ? 0 : MathUtils.clamp((t - f0.time) / Math.max(f1.time - f0.time, 1e-6), 0, 1);
-      return {
-        ...f0,
-        time: t,
-        observer: new Vector3().lerpVectors(f0.observer, f1.observer, a),
-        subject: new Vector3().lerpVectors(f0.subject, f1.subject, a),
-        observerVelocity: new Vector3().lerpVectors(f0.observerVelocity, f1.observerVelocity, a),
-        subjectVelocity: new Vector3().lerpVectors(f0.subjectVelocity, f1.subjectVelocity, a),
-        observerSpeed: MathUtils.lerp(f0.observerSpeed, f1.observerSpeed, a),
-        subjectSpeed: MathUtils.lerp(f0.subjectSpeed, f1.subjectSpeed, a),
-        observerLoadG: MathUtils.lerp(f0.observerLoadG, f1.observerLoadG, a),
-        subjectLoadG: MathUtils.lerp(f0.subjectLoadG, f1.subjectLoadG, a),
-        range: MathUtils.lerp(f0.range, f1.range, a),
-        closing: MathUtils.lerp(f0.closing, f1.closing, a),
-        angle: MathUtils.lerp(f0.angle, f1.angle, a),
-        nose: new Vector3().lerpVectors(f0.nose, f1.nose, a),
-        closest: closestRange,
-        confirmed: contactTime !== null && t >= contactTime,
-      };
+      sampleOut.time = t;
+      sampleOut.observer.lerpVectors(f0.observer, f1.observer, a);
+      sampleOut.subject.lerpVectors(f0.subject, f1.subject, a);
+      sampleOut.observerVelocity.lerpVectors(f0.observerVelocity, f1.observerVelocity, a);
+      sampleOut.subjectVelocity.lerpVectors(f0.subjectVelocity, f1.subjectVelocity, a);
+      sampleOut.nose.lerpVectors(f0.nose, f1.nose, a);
+      sampleOut.observerSpeed = MathUtils.lerp(f0.observerSpeed, f1.observerSpeed, a);
+      sampleOut.subjectSpeed = MathUtils.lerp(f0.subjectSpeed, f1.subjectSpeed, a);
+      sampleOut.observerLoadG = MathUtils.lerp(f0.observerLoadG, f1.observerLoadG, a);
+      sampleOut.subjectLoadG = MathUtils.lerp(f0.subjectLoadG, f1.subjectLoadG, a);
+      sampleOut.range = MathUtils.lerp(f0.range, f1.range, a);
+      sampleOut.closing = MathUtils.lerp(f0.closing, f1.closing, a);
+      sampleOut.losRate = f0.losRate;
+      sampleOut.evading = f0.evading;
+      sampleOut.evadeMode = f0.evadeMode;
+      sampleOut.subjectSnapRate = f0.subjectSnapRate;
+      sampleOut.detection = f0.detection;
+      sampleOut.detectionAgeMs = f0.detectionAgeMs;
+      sampleOut.inside = f0.inside;
+      sampleOut.inAngle = f0.inAngle;
+      sampleOut.inRange = f0.inRange;
+      sampleOut.inCore = f0.inCore;
+      sampleOut.seekerPhase = f0.seekerPhase;
+      sampleOut.angle = MathUtils.lerp(f0.angle, f1.angle, a);
+      sampleOut.confirmed = contactTime !== null && t >= contactTime;
+      sampleOut.contactTime = contactTime;
+      return sampleOut;
     },
   };
 }
