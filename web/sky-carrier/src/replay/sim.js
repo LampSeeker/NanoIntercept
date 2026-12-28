@@ -479,9 +479,11 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
 
   const maxObsAccel = 14.0 * G;
   const autopilotTau = 0.055; // 1st-order airframe/actuator lag [s]
+  const attitudeTau6DoF = 0.04; // 6-DoF attitude slerp lag [s]
   const oglParams = {
     ...DEFAULT_OGL_PARAMS,
-    autopilotTau,
+    // Combine thrust lag (55 ms) + attitude lag (40 ms) in 6-DoF mode.
+    autopilotTau: physicsMode === '6dof' ? (autopilotTau + attitudeTau6DoF) : autopilotTau,
     singerTauM,
     fovHalfAngleRad: MathUtils.degToRad(fovHalfDeg),
   };
@@ -501,10 +503,13 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   for (let step = 0; step <= totalSteps; step++) {
     const t = step * SIM_DT;
 
-    // 1. OV5647 FOV & range check (uses decoupled camera boresight uCam in 6-DoF mode).
+    // 1. OV5647 FOV & range check (nose apex stays pinned to body forward -Z; cone rotates to uCam in 6-DoF).
     const obsAxis = obsVel.clone().normalize();
+    const bodyForward = (physicsMode === '6dof' && curQBody)
+      ? new Vector3(0, 0, -1).applyQuaternion(curQBody).normalize()
+      : obsAxis;
     const boresightAxis = physicsMode === '6dof' ? curUCam : obsAxis;
-    const nose = obsPos.clone().addScaledVector(boresightAxis, noseOffset);
+    const nose = obsPos.clone().addScaledVector(bodyForward, noseOffset);
     const toTarget = new Vector3().subVectors(tgtPos, nose);
     const trueRange = obsPos.distanceTo(tgtPos);
     const offBoresightDeg = MathUtils.radToDeg(boresightAxis.angleTo(toTarget));
@@ -591,7 +596,12 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       obsAccCue.addScaledVector(obsAxis, -obsAccCue.dot(obsAxis));
       clampVecLength(obsAccCue, maxObsAccel * 0.85);
 
-      if (insideFov && predictedPos) {
+      // Keep short terminal coasting on propagated state during brief <= 12m crossing excursions.
+      const coastActive = !insideFov && predictedPos !== null
+        && trueRange <= 12.0 && lastDetectionCaptureTime !== null
+        && (t - lastDetectionCaptureTime) <= 0.25;
+
+      if ((insideFov || coastActive) && predictedPos) {
         if (lockStartTime === null) lockStartTime = t;
         const rVec = new Vector3().subVectors(predictedPos, obsPos);
         const dist = Math.max(rVec.length(), 0.25);
