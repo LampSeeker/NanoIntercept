@@ -1,10 +1,10 @@
-import { MathUtils, Vector3 } from 'three';
+import { CatmullRomCurve3, MathUtils, Vector3 } from 'three';
 import { halfAngle, noseOffset } from './vision.js';
 
 const G = 9.81;
 const SIM_DT = 1 / 120;
 const RECORD_DT = 1 / 60;
-const MAX_DURATION = 14.0;
+const MAX_DURATION = 11.8;
 const INTERCEPT_RADIUS = 2.0;
 
 function mulberry32(seed) {
@@ -34,12 +34,93 @@ function segmentMinDist(a0, b0, a1, b1) {
   return r0.addScaledVector(dr, s).length();
 }
 
+// Layer 2: Seeded 1D Perlin gradient noise + 3-octave FBM.
+function createFbm1D(rng) {
+  const N = 64;
+  const grads = Float64Array.from({ length: N }, () => rng() * 2 - 1);
+  const noise1 = (x) => {
+    const xi = Math.floor(x);
+    const xf = x - xi;
+    const i0 = ((xi % N) + N) % N;
+    const i1 = (i0 + 1) % N;
+    const u = xf * xf * xf * (xf * (xf * 6 - 15) + 10);
+    return MathUtils.lerp(grads[i0] * xf, grads[i1] * (xf - 1), u) * 2.0;
+  };
+  return (x) => 0.58 * noise1(x) + 0.28 * noise1(x * 2.13 + 11.7) + 0.14 * noise1(x * 4.39 + 29.3);
+}
+
+// Layer 3: Pre-integrated continuous Singer (1st-order Gauss-Markov) + Poisson Random Telegraph process
+// sampled onto a dense C^2 cubic-Hermite lookup along normalized path parameter u in [0, 1].
+function createSingerTelegraphField(rng, evadeG) {
+  const M = 160;
+  const dt = 0.06;
+  const tau = 0.26;
+  const evadeScale = 0.35 + 0.20 * evadeG;
+  const switchIntervals = [];
+  const latSamples = new Float64Array(M + 1);
+  const vertSamples = new Float64Array(M + 1);
+
+  let nextSwitch = 0;
+  let latSign = rng() < 0.5 ? -1 : 1;
+  let vertSign = rng() < 0.5 ? -1 : 1;
+  let cmdLat = 0, cmdVert = 0;
+  let aLat = 0, aVert = 0;
+  let vLat = 0, vVert = 0;
+  let pLat = 0, pVert = 0;
+
+  const randNormal = () => Math.sqrt(-2 * Math.log(Math.max(1e-6, rng()))) * Math.cos(2 * Math.PI * rng());
+
+  for (let i = 0; i <= M; i++) {
+    const t = i * dt;
+    if (t >= nextSwitch) {
+      const interval = MathUtils.clamp(-0.46 * Math.log(Math.max(1e-4, rng())), 0.20, 1.35);
+      switchIntervals.push(Number(interval.toFixed(3)));
+      latSign = rng() < 0.78 ? -latSign : latSign;
+      vertSign = rng() < 0.75 ? -vertSign : vertSign;
+      const burst = (14.0 + 5.5 * evadeG);
+      cmdLat = latSign * (0.5 + 0.5 * rng()) * burst;
+      cmdVert = vertSign * (0.45 + 0.55 * rng()) * burst * 0.78;
+      nextSwitch = t + interval;
+    }
+    const noise = 4.5 * evadeScale * Math.sqrt(dt);
+    aLat += ((cmdLat - aLat) / tau) * dt + randNormal() * noise;
+    aVert += ((cmdVert - aVert) / tau) * dt + randNormal() * noise * 0.85;
+    // Damped transverse oscillator integrates Singer acceleration into bounded +/-6-9 m irregular jinks.
+    vLat += (aLat - 6.5 * pLat - 3.0 * vLat) * dt;
+    vVert += (aVert - 7.5 * pVert - 3.2 * vVert) * dt;
+    pLat += vLat * dt;
+    pVert += vVert * dt;
+    latSamples[i] = pLat;
+    vertSamples[i] = pVert;
+  }
+
+  const evalHermite = (arr, u) => {
+    const x = MathUtils.clamp(u, 0, 1) * M;
+    const i = Math.min(M - 1, Math.floor(x));
+    const f = x - i;
+    const p0 = arr[Math.max(0, i - 1)];
+    const p1 = arr[i];
+    const p2 = arr[i + 1];
+    const p3 = arr[Math.min(M, i + 2)];
+    const m1 = 0.5 * (p2 - p0);
+    const m2 = 0.5 * (p3 - p1);
+    const f2 = f * f, f3 = f2 * f;
+    return (2 * f3 - 3 * f2 + 1) * p1 + (f3 - 2 * f2 + f) * m1 + (-2 * f3 + 3 * f2) * p2 + (f3 - f2) * m2;
+  };
+
+  return {
+    switchIntervals,
+    latAt: (u) => evalHermite(latSamples, u),
+    vertAt: (u) => evalHermite(vertSamples, u),
+  };
+}
+
 /**
- * Generates a closed-loop 3D stochastic engagement:
- * - Target FPV kamikaze drone: 28-38 m/s airspeed along a folded 3D switchback
- *   + vertical climb/dive S-weave curve (arc-length parameterized at exact tgtSpeed).
- * - Interceptor (XIAO + Grove Vision AI V2 + OV5647 160°):
- *   50-65 m/s, coarse 4 Hz mid-course cueing -> 30Hz/33ms delayed Vision AI 3D APN.
+ * Generates a closed-loop 3D stochastic engagement combining all 3 non-periodic algorithms:
+ *  1. Non-uniform random 3D switchback control points + Centripetal Catmull-Rom Spline.
+ *  2. 3-octave seeded Perlin fractal noise (FBM) superimposed along the spline.
+ *  3. Continuous Singer (1st-order Gauss-Markov) + Poisson Random Telegraph burst jink field,
+ *     flown with realistic FPV corner-braking airspeed modulation so tight 3D switchbacks stay <= 6.2 G.
  */
 export function generateEngagement(seed = Date.now(), timing = { fps: 30, latency: 33 }, sandbox = {}) {
   const rng = mulberry32(seed);
@@ -53,16 +134,17 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   const evadeG = MathUtils.clamp(Number.isFinite(sandbox.evasionG) ? sandbox.evasionG : 3.2, 1.0, 4.0);
   const tgtSpeed = MathUtils.clamp(Number.isFinite(sandbox.targetSpeed) ? sandbox.targetSpeed : rand(28, 38), 20, 50);
 
-  // 240-290 m corridor so 4.2-5.6 s of flight packs 4-5 full 30-40 m 3D switchbacks + vertical waves!
-  const tgtAlt = rand(44, 98);
-  const tgtDist = rand(240, 290);
-  const entryAz = rand(-0.42, 0.42);
+  const launchOrigin = new Vector3(0, 12, 0);
+  const tgtAlt = rand(46, 94);
+  const tgtDist = rand(235, 285);
+  const entryAz = rand(-0.38, 0.38);
   const tgtSpawn = new Vector3(
     Math.sin(entryAz) * tgtDist,
     tgtAlt,
     -Math.cos(entryAz) * tgtDist,
   );
-  const defendedPoint = new Vector3(rand(-10, 10), MathUtils.clamp(tgtAlt * rand(0.65, 0.88), 24, 90), 15);
+  // Target kamikaze destination is always the exact origin where the interceptor launches.
+  const defendedPoint = launchOrigin.clone();
 
   const corridorVec = new Vector3().subVectors(defendedPoint, tgtSpawn);
   const corridorLen = corridorVec.length();
@@ -70,60 +152,86 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   const corridorRight = new Vector3(0, 1, 0).cross(corridorDir).normalize();
   const corridorUp = new Vector3().crossVectors(corridorDir, corridorRight).normalize();
 
-  // Folded 3D switchback + inner S-ripple + vertical rollercoaster geometry (scales with Evasion G).
-  const evadeModes = ['zigzag_3d', 'switchback_dive', 'corkscrew_weave'];
-  const evadeMode = evadeModes[Math.floor(rng() * evadeModes.length)];
-  const evadeScale = 0.35 + 0.22 * evadeG; // ~1.05 at default 3.2 G, 0.57 at 1.0 G, 1.23 at 4.0 G
-  const latSign = rng() < 0.5 ? -1 : 1;
-  const vertSign = rng() < 0.5 ? -1 : 1;
+  const evadeScale = 0.34 + 0.20 * evadeG;
 
-  const latAmp = rand(14.5, 19.5) * evadeScale;
-  const vertAmp = rand(8.0, 12.0) * evadeScale;
-  const zigCycles = rand(5.8, 7.2);
-  const rippleCycles = zigCycles * rand(2.2, 2.7);
-  const vertCycles = rand(6.8, 8.4);
-  const phaseL = rand(0.15, 0.85);
-  const phaseV = rand(0.4, 1.8);
+  // --- LAYER 1: Non-uniform random 3D switchback control points converging onto launchOrigin ---
+  const ctrlPts = [tgtSpawn.clone()];
+  let uCursor = 0;
+  let latSide = rng() < 0.5 ? -1 : 1;
+  let vertSide = rng() < 0.5 ? -1 : 1;
+  while (uCursor < 0.88) {
+    uCursor += rand(0.058, 0.102);
+    if (uCursor >= 0.92) break;
+    // Alternate first 3 switchbacks cleanly, then allow 15% asymmetric double-feints.
+    latSide = (ctrlPts.length <= 3 || rng() < 0.85) ? -latSide : latSide;
+    vertSide = rng() < 0.84 ? -vertSide : vertSide;
+    // Funnel envelope toward 0 as u -> 1 so the kamikaze drone dives straight into launchOrigin.
+    const funnel = 1 - 0.72 * MathUtils.smoothstep(uCursor, 0.55, 0.95);
+    const latThrow = latSide * rand(13.5, 23.5) * evadeScale * funnel;
+    const vertThrow = vertSide * rand(8.0, 15.5) * evadeScale * funnel;
+    const pt = tgtSpawn.clone()
+      .addScaledVector(corridorDir, uCursor * corridorLen)
+      .addScaledVector(corridorRight, latThrow)
+      .addScaledVector(corridorUp, vertThrow);
+    pt.y = MathUtils.clamp(pt.y, 12, 126);
+    ctrlPts.push(pt);
+  }
+  ctrlPts.push(defendedPoint.clone());
+  const macroSpline = new CatmullRomCurve3(ctrlPts, false, 'centripetal', 0.5);
 
-  // Smooth C^2 parametric curve C(u) for u >= 0 along the inbound corridor.
-  function curveAt(u) {
-    // Softly ramp in from u=0 so C(0) === tgtSpawn cleanly, and gently taper past corridor end.
-    const env = MathUtils.smoothstep(Math.min(u, 0.14) / 0.14, 0, 1) * (1 / (1 + 0.35 * Math.max(0, u - 0.85)));
-    // Soft triangular/switchback wave (rounded corners, sweeping straightish legs + inner wiggle).
-    const thL = u * zigCycles * Math.PI * 2 + phaseL;
-    const swL = Math.atan(2.2 * Math.sin(thL)) / Math.atan(2.2);
-    const wigL = 0.24 * Math.sin(u * rippleCycles * Math.PI * 2 + phaseL * 1.9);
-    const lat = latSign * latAmp * env * (swL + wigL);
+  // --- LAYER 2: 3-Octave Seeded Perlin FBM ---
+  const fbmLat = createFbm1D(rng);
+  const fbmVert = createFbm1D(rng);
 
-    const thV = u * vertCycles * Math.PI * 2 + phaseV;
-    const swV = Math.sin(thV) + 0.28 * Math.sin(thV * 2.1 + 0.6);
-    const vert = vertSign * vertAmp * env * swV;
+  // --- LAYER 3: Singer (Ornstein-Uhlenbeck) + Poisson Random Telegraph Field ---
+  const singerField = createSingerTelegraphField(rng, evadeG);
+  const { switchIntervals } = singerField;
 
-    const p = tgtSpawn.clone()
-      .addScaledVector(corridorDir, u * corridorLen)
-      .addScaledVector(corridorRight, lat)
-      .addScaledVector(corridorUp, vert);
+  // Composite 3-layer 3D curve C(u): Spline(u) + PerlinFBM(u) + SingerTelegraph(u), converging to launchOrigin at u = 1.
+  function compositeCurveAt(u) {
+    const uc = MathUtils.clamp(u, 0, 1);
+    const startEnv = MathUtils.smoothstep(Math.min(uc, 0.05) / 0.05, 0, 1);
+    const endEnv = 1 - MathUtils.smoothstep(uc, 0.80, 1.0);
+    const env = startEnv * endEnv;
+    const p = macroSpline.getPoint(uc);
+    const latExtra = 5.6 * evadeScale * fbmLat(uc * 21.0) + 0.88 * singerField.latAt(uc);
+    const vertExtra = 4.2 * evadeScale * fbmVert(uc * 25.0) + 0.88 * singerField.vertAt(uc);
+    p.addScaledVector(corridorRight, env * latExtra);
+    p.addScaledVector(corridorUp, env * vertExtra);
     if (p.y < 10) p.y = 10 + 0.25 * (p.y - 10);
     return p;
   }
 
-  function curveTangent(u) {
-    const eps = 1e-4;
-    const p0 = curveAt(Math.max(0, u - eps));
-    const p1 = curveAt(u + eps);
-    return p1.sub(p0).divideScalar(u >= eps ? 2 * eps : eps);
+  function curveDerivatives(u) {
+    const eps = 1.5e-4;
+    const u0 = Math.max(0, u - eps);
+    const u1 = Math.min(1, u + eps);
+    const h = Math.max(1e-5, (u1 - u0) * 0.5);
+    const pm = compositeCurveAt(u0);
+    const p = compositeCurveAt(MathUtils.clamp(u, 0, 1));
+    const pp = compositeCurveAt(u1);
+    const d1 = new Vector3().subVectors(pp, pm).divideScalar(u1 - u0);
+    const d2 = new Vector3().copy(pp).add(pm).addScaledVector(p, -2).divideScalar(h * h);
+    const speedParam = Math.max(d1.length(), 1.0);
+    // Geometric curvature kappa = ||d1 x d2|| / ||d1||^3 [1/m].
+    const kappa = new Vector3().crossVectors(d1, d2).length() / (speedParam * speedParam * speedParam);
+    return { d1, speedParam, kappa };
   }
 
+  // Max normal acceleration ceiling so total load stays realistic (<= 6.2 G at default 3.2 G).
+  const maxTgtNormalAcc = (1.45 + 1.02 * evadeG) * G;
+
   let uParam = 0;
-  const tgtPos = curveAt(0);
-  const initTan = curveTangent(0);
-  const tgtVel = initTan.clone().normalize().multiplyScalar(tgtSpeed);
+  const tgtPos = compositeCurveAt(0);
+  const initD = curveDerivatives(0);
+  let curTgtSpeed = tgtSpeed;
+  const tgtVel = initD.d1.clone().normalize().multiplyScalar(curTgtSpeed);
   const prevTgtVel = tgtVel.clone();
 
-  // Interceptor initial conditions.
-  const obsSpeed = rand(55, 64);
-  const obsPos = new Vector3(0, 12, 0);
-  const initLead = tgtPos.clone().addScaledVector(corridorDir, 45);
+  // Interceptor initial conditions (launches from launchOrigin).
+  const obsSpeed = rand(56, 64);
+  const obsPos = launchOrigin.clone();
+  const initLead = tgtPos.clone().addScaledVector(corridorDir, 40);
   const obsVel = new Vector3().subVectors(initLead, obsPos).normalize().multiplyScalar(obsSpeed);
 
   // Coarse 5 Hz mid-course cueing before 35 m onboard vision lock.
@@ -154,13 +262,14 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   let contactTime = null;
   let closestRange = Infinity;
   let nextRecordTime = 0;
-  const MAX_DURATION_SIM = 11.8;
-  let postContactEnd = MAX_DURATION_SIM;
+  let postContactEnd = MAX_DURATION;
 
-  const maxObsAccel = 24.0 * G;
-  let tgtAcc = new Vector3();
+  const maxObsAccel = 19.5 * G;
+  const tgtAcc = new Vector3();
+  const evadeModes = ['zigzag_3d', 'switchback_dive', 'corkscrew_weave'];
+  const evadeMode = evadeModes[Math.floor(rng() * evadeModes.length)];
 
-  const totalSteps = Math.floor(MAX_DURATION_SIM / SIM_DT);
+  const totalSteps = Math.floor(MAX_DURATION / SIM_DT);
   for (let step = 0; step <= totalSteps; step++) {
     const t = step * SIM_DT;
 
@@ -177,11 +286,10 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     if (inRange && !inAngle && contactTime === null) hadFovLoss = true;
     const seekerPhase = insideFov ? 'VISION LOCK (OV5647)' : 'SEARCHING / INS APPROACH';
 
-    // 2a. Coarse mid-course cue update while outside onboard vision range.
+    // 2a. Coarse mid-course cue update outside onboard vision range.
     if (!inRange && t + 1e-9 >= nextCueTime) {
       cuePos.copy(tgtPos);
-      // Mid-course radar smooths rapid jinks into net corridor track + current velocity blend.
-      cueVel.copy(corridorDir).multiplyScalar(tgtSpeed * 0.55).addScaledVector(tgtVel, 0.45);
+      cueVel.copy(corridorDir).multiplyScalar(tgtSpeed * 0.52).addScaledVector(tgtVel, 0.48);
       cueTime = t;
       nextCueTime += CUE_PERIOD;
     }
@@ -211,7 +319,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
           else estTargetVel.lerp(rawVel, 0.68);
 
           const rawAcc = new Vector3().subVectors(estTargetVel, prevEstVel).divideScalar(dtEst);
-          clampVecLength(rawAcc, 8.0 * G);
+          clampVecLength(rawAcc, 7.0 * G);
           estTargetAcc.lerp(rawAcc, 0.5);
         }
       } else {
@@ -232,7 +340,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         .addScaledVector(estTargetAcc, 0.5 * age * age);
     }
 
-    // 4. Two-phase interceptor guidance:
+    // 4. Two-phase interceptor guidance.
     let obsAcc = new Vector3();
     let losRate = null;
     let closing = 0;
@@ -259,7 +367,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
           const aTgtPerp = estTargetAcc.clone().addScaledVector(uR, -estTargetAcc.dot(uR));
           obsAcc.copy(aPng)
             .addScaledVector(aTgtPerp, 0.5 * navConstant)
-            .addScaledVector(perpErr, 54.0);
+            .addScaledVector(perpErr, 56.0);
         }
         obsAcc.addScaledVector(obsAxis, -obsAcc.dot(obsAxis));
         clampVecLength(obsAcc, maxObsAccel);
@@ -275,10 +383,10 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         const vClosingEff = Math.max(closing, obsSpeed * 0.65);
         const perpErr = uR.clone().addScaledVector(obsAxis, -uR.dot(obsAxis));
 
-        obsAcc.copy(new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(4.0 * vClosingEff))
-          .addScaledVector(perpErr, 32.0);
+        obsAcc.copy(new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(4.2 * vClosingEff))
+          .addScaledVector(perpErr, 34.0);
         obsAcc.addScaledVector(obsAxis, -obsAcc.dot(obsAxis));
-        clampVecLength(obsAcc, maxObsAccel * 0.82);
+        clampVecLength(obsAcc, maxObsAccel * 0.85);
       }
     }
 
@@ -297,7 +405,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         observerSpeed: obsVel.length(),
         subjectSpeed: tgtVel.length(),
         observerLoadG: obsLoadVec.length() / G,
-        subjectLoadG: Math.min(9.5, tgtLoadVec.length() / G),
+        subjectLoadG: tgtLoadVec.length() / G,
         range: trueRange,
         closing,
         losRate,
@@ -320,23 +428,31 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
 
     if (t >= postContactEnd) break;
 
-    // 6. Advance target along arc-length parameterized 3D switchback curve & integrate interceptor.
+    // 6. Advance target along exact 3-layer composite curve with FPV hairpin corner-braking (v <= sqrt(a_max / kappa)).
     const prevObs = obsPos.clone();
     const prevTgt = tgtPos.clone();
 
     if (contactTime === null) {
-      // Exact arc-length step ds = tgtSpeed * SIM_DT via 2-stage RK2 on du/ds = 1 / ||C'(u)||.
-      const d1 = curveTangent(uParam);
-      const du1 = (tgtSpeed * SIM_DT) / Math.max(d1.length(), 1.0);
-      const dMid = curveTangent(uParam + 0.5 * du1);
-      const du = (tgtSpeed * SIM_DT) / Math.max(dMid.length(), 1.0);
-      uParam += du;
+      const deriv = curveDerivatives(uParam);
+      // Curvature-limited cornering speed: real FPV pilots brake into sharp hairpins so normal G stays <= maxTgtNormalAcc!
+      const cornerCap = deriv.kappa > 1e-4 ? Math.sqrt(maxTgtNormalAcc / deriv.kappa) : tgtSpeed;
+      const desiredSpd = MathUtils.clamp(Math.min(tgtSpeed, cornerCap), tgtSpeed * 0.48, tgtSpeed);
+      // Smooth longitudinal throttle/braking lag (~1.8 G longitudinal authority).
+      const maxDv = 2.0 * G * SIM_DT;
+      curTgtSpeed += MathUtils.clamp(desiredSpd - curTgtSpeed, -maxDv, maxDv);
 
-      const nextPos = curveAt(uParam);
+      const du1 = (curTgtSpeed * SIM_DT) / deriv.speedParam;
+      const midDeriv = curveDerivatives(Math.min(1, uParam + 0.5 * du1));
+      uParam = Math.min(1, uParam + (curTgtSpeed * SIM_DT) / midDeriv.speedParam);
+
+      const nextPos = compositeCurveAt(uParam);
       prevTgtVel.copy(tgtVel);
-      tgtVel.subVectors(nextPos, tgtPos).divideScalar(SIM_DT);
-      if (tgtVel.lengthSq() > 1e-4) tgtVel.setLength(tgtSpeed);
+      const stepVec = new Vector3().subVectors(nextPos, tgtPos);
+      if (stepVec.lengthSq() > 1e-10) {
+        tgtVel.copy(stepVec).divideScalar(SIM_DT);
+      }
       tgtAcc.subVectors(tgtVel, prevTgtVel).divideScalar(SIM_DT);
+      clampVecLength(tgtAcc, maxTgtNormalAcc * 1.12);
       tgtPos.copy(nextPos);
 
       obsVel.addScaledVector(obsAcc, SIM_DT);
@@ -351,7 +467,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       if (stepClosest < closestRange) closestRange = stepClosest;
       if (t + SIM_DT > 0.5 && stepClosest <= INTERCEPT_RADIUS) {
         contactTime = t + SIM_DT;
-        postContactEnd = Math.min(MAX_DURATION_SIM, contactTime + 1.4);
+        postContactEnd = Math.min(MAX_DURATION, contactTime + 1.4);
       }
     } else {
       obsPos.addScaledVector(obsVel, SIM_DT);
@@ -364,6 +480,11 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   const outcome = contactTime !== null ? 'HIT' : (hadFovLoss ? 'OUT_OF_FOV' : 'MISSED');
   return {
     seed,
+    evadeModel: 'spline+fbm+singer',
+    switchIntervals,
+    launchOrigin: launchOrigin.clone(),
+    targetGoal: defendedPoint.clone(),
+    curveEndpoint: compositeCurveAt(1.0),
     guidanceLaw,
     navConstant,
     fovDeg,
