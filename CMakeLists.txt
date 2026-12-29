@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(AeroKit LANGUAGES CXX)
+project(AeroKit VERSION 0.2.0 LANGUAGES CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(aerokit_top_level ON)
 endif()
 option(AEROKIT_BUILD_TESTS "Build AeroKit verification executables" ${aerokit_top_level})
 option(AEROKIT_BUILD_PYTHON "Build AeroKit Python bindings" OFF)
+option(AEROKIT_INSTALL_SDK "Install AeroKit C++ headers, archives, and CMake package config" ON)
 
 if(AEROKIT_BUILD_PYTHON)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -83,4 +84,40 @@ if(AEROKIT_BUILD_TESTS)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
     target_include_directories(test_vision_tx_bridge PRIVATE firmware/grove_vision_ai_v2)
+endif()
+
+if(AEROKIT_INSTALL_SDK AND NOT SKBUILD)
+    include(GNUInstallDirs)
+    include(CMakePackageConfigHelpers)
+
+    install(TARGETS aerokit_core aerokit_Tracking aerokit_Estimation aerokit_Guidance aerokit_Comm
+        EXPORT AeroKitTargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    )
+    install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/aerokit"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    )
+    install(EXPORT AeroKitTargets
+        FILE AeroKitTargets.cmake
+        NAMESPACE AeroKit::
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/AeroKit"
+    )
+    configure_package_config_file(
+        "${PROJECT_SOURCE_DIR}/cmake/AeroKitConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/AeroKitConfig.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/AeroKit"
+    )
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/AeroKitConfigVersion.cmake"
+        VERSION "${PROJECT_VERSION}"
+        COMPATIBILITY SameMajorVersion
+    )
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/AeroKitConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/AeroKitConfigVersion.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/AeroKit"
+    )
 endif()

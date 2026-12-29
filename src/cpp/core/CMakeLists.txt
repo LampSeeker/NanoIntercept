@@ -15,8 +15,12 @@ option(AEROKIT_REAL_DOUBLE "Use double precision in AeroKit" OFF)
 
 add_library(aerokit_core INTERFACE)
 add_library(AeroKit::Core ALIAS aerokit_core)
+set_target_properties(aerokit_core PROPERTIES EXPORT_NAME Core)
 target_compile_features(aerokit_core INTERFACE cxx_std_20)
-target_include_directories(aerokit_core INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/../../../include")
+target_include_directories(aerokit_core INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../include>
+    $<INSTALL_INTERFACE:include>
+)
 target_link_libraries(aerokit_core INTERFACE Eigen3::Eigen)
 if(AEROKIT_REAL_DOUBLE OR GUIDANCE_REAL_DOUBLE)
     target_compile_definitions(aerokit_core INTERFACE AEROKIT_REAL_DOUBLE GUIDANCE_REAL_DOUBLE)
@@ -49,6 +53,7 @@ function(aerokit_module name source)
         target_compile_options(aerokit_${name}_objects PRIVATE ${warning_flags})
     endif()
     add_library(aerokit_${name} STATIC $<TARGET_OBJECTS:aerokit_${name}_objects>)
+    set_target_properties(aerokit_${name} PROPERTIES EXPORT_NAME ${name})
     target_link_libraries(aerokit_${name} PUBLIC AeroKit::Core)
     add_library(AeroKit::${name} ALIAS aerokit_${name})
     target_sources(guidance_core PRIVATE $<TARGET_OBJECTS:aerokit_${name}_objects>)

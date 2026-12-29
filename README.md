@@ -6,7 +6,12 @@
 
 </div>
 
-* **December 29, 2026** - Completed **AeroKit Phase 1 SDK modularization**: extracted standalone public headers (`include/aerokit/`), added modular CMake build profiles (`DESKTOP`, `EMBEDDED`, `WASM`), and eliminated residual Eigen internal GEMM allocations (`0` dynamic allocation symbols across `float32`, `float64`, and `WASM` builds).
+* **December 29, 2026** - Completed **AeroKit SDK Phases 1–5**:
+  * **Phase 1**: Extracted standalone public headers (`include/aerokit/`), CMake profiles (`DESKTOP`/`EMBEDDED`/`WASM`), zero-heap Eigen workspace (`0` dynamic allocation symbols across `float32`, `float64`, `WASM`), and bit-exact parity (`SHA-256 2c2e95d0...`).
+  * **Phase 2**: Added opt-in `nanobind` + `scikit-build-core` Python bindings (`-DAEROKIT_BUILD_PYTHON=ON`, `import aerokit`), verified with `EIGEN_RUNTIME_NO_MALLOC` and 481-frame bench parity (`max_est_err = 8.69e-6`).
+  * **Phase 3**: Removed `include/aerokit/detail/` completely and encapsulated `OCSORTCore`/`TargetInEKFCore` behind Zero-Heap Static Pimpl (`alignas(16) std::byte storage_[]`, `std::launder`, `static_assert`).
+  * **Phase 4**: Integrated `--backend python | cpp` into `run_6dof_visual_sim.py` (`8.61×` speedup on pure GNC core: `292.6 µs → 34.0 µs/step`).
+  * **Phase 5**: Added `cmake --install` package export (`AeroKitConfig.cmake`, `AeroKit::*` targets) and [docs/INTEGRATION.md](docs/INTEGRATION.md) covering C++20, Unreal Engine 5, Python, and ESP-IDF.
 
 > **프로젝트 한눈에 보기**
 > 1. **Python (`guidance_pipeline/`)** — 탐지(`YOLO26`), 추적(`OC-SORT + GMC`), 상태 추정(`SE₂(3) InEKF / KalmanNet`), 3D 유도(`Vector PNG / TPNG / APN + ZEM`) 수식을 직접 구현하고 6-DoF 합성 카메라 환경에서 검증
@@ -167,6 +172,24 @@ python -m venv .venv
 .\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+### AeroKit C++20 SDK Install & Python Bindings
+
+```bash
+# C++20 SDK install (for external CMake apps / Unreal Engine 5)
+cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release -DAEROKIT_PROFILE=DESKTOP -DAEROKIT_BUILD_TESTS=OFF
+cmake --build build/sdk --config Release
+cmake --install build/sdk --config Release --prefix /path/to/aerokit-install
+```
+
+```powershell
+# Python bindings (from VS Developer Command Prompt on Windows)
+.\.venv\Scripts\python.exe -m pip install --no-build-isolation -e .
+.\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all --backend cpp --no-video
+.\.venv\Scripts\python.exe -m pytest tests/test_python_bindings.py -v
+```
+
+자세한 연동 가이드(C++20 `find_package(AeroKit)`, Unreal Engine 5, Python, ESP-IDF): [docs/INTEGRATION.md](docs/INTEGRATION.md)
 
 ### Stage 3: 임베디드 코어 & UART 단위 테스트 (WSL / Linux)
 
