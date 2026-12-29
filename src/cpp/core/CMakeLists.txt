@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(guidance_core LANGUAGES CXX)
 
-find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+find_package(Eigen3 3.3 QUIET NO_MODULE)
+if(NOT Eigen3_FOUND)
+    find_package(Eigen3 5.0 REQUIRED NO_MODULE)
+endif()
 set(AEROKIT_PROFILE DESKTOP CACHE STRING "AeroKit platform profile")
 set_property(CACHE AEROKIT_PROFILE PROPERTY STRINGS DESKTOP EMBEDDED WASM)
 if(NOT AEROKIT_PROFILE MATCHES "^(DESKTOP|EMBEDDED|WASM)$")
