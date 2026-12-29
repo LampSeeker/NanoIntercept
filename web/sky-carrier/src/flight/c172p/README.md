@@ -1,1 +1,0 @@
-세스나 172P 비행 모델. [JSBSim v1.2.4](https://github.com/JSBSim-Team/jsbsim/tree/v1.2.4)의 `aircraft/c172p`와 `engine`에서 수정 없이 가져왔다. JSBSim은 LGPL-2.1로 배포된다([COPYING](COPYING)). 모델 파일에는 교육과 오락 목적으로만 쓰고 판매하지 말라는 안내가 있다.

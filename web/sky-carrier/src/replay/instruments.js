@@ -64,14 +64,14 @@ function drawGhostReticle(ctx, detPt, truthPt) {
   ctx.restore();
 }
 
-function drawHitMark(ctx, pt, ageSec) {
+function drawEventMark(ctx, pt, ageSec, label, color) {
   if (!pt.visible || ageSec < 0 || ageSec > 1.35) return;
   const alpha = Math.max(0, 1 - ageSec / 1.35);
   const r = 8 + ageSec * 32;
   ctx.save();
   ctx.translate(pt.x, pt.y);
-  ctx.strokeStyle = hitColor;
-  ctx.fillStyle = hitColor;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
   ctx.globalAlpha = alpha;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -83,7 +83,7 @@ function drawHitMark(ctx, pt, ageSec) {
   ctx.stroke();
   ctx.font = '11px "JetBrains Mono", Consolas, monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('HIT', 0, -r - 6);
+  ctx.fillText(label, 0, -r - 6);
   ctx.restore();
 }
 
@@ -148,16 +148,19 @@ export function createInstruments(scene) {
     const obs = scene.project(frame.observer);
     const det = vision.detection ? scene.project(vision.detection) : null;
 
-    if (det && det.visible && !frame.confirmed) drawGhostReticle(ctx, det, truth);
+    if (det && det.visible && !frame.confirmed && !frame.missed) drawGhostReticle(ctx, det, truth);
     if (frame.confirmed && frame.contactTime != null) {
-      drawHitMark(ctx, truth, frame.time - frame.contactTime);
+      drawEventMark(ctx, truth, frame.time - frame.contactTime, 'HIT', hitColor);
+    } else if (frame.missed && frame.missTime != null) {
+      drawEventMark(ctx, obs, frame.time - frame.missTime, 'MISS', redLine);
     }
 
-    updateCardText(obsCard, frame.confirmed ? ' HIT' : '', frame.observerSpeed, frame.observer.y, frame.range, frame.observerLoadG);
+    const obsState = frame.confirmed ? ' HIT' : (frame.missed ? ' MISS' : '');
+    updateCardText(obsCard, obsState, frame.observerSpeed, frame.observer.y, frame.range, frame.observerLoadG);
     updateCardText(tgtCard, '', frame.subjectSpeed, frame.subject.y, frame.range, frame.subjectLoadG);
 
     const showCards = mode !== 'draw';
-    const tgtAnchor = det && det.visible && !frame.confirmed ? det : truth;
+    const tgtAnchor = det && det.visible && !frame.confirmed && !frame.missed ? det : truth;
     const obsBox = computeCardBox(obsCard, obs, -156, 18, w, h, showCards && mode !== 'sensor');
     const tgtBox = computeCardBox(tgtCard, tgtAnchor, 38, -20, w, h, showCards);
 

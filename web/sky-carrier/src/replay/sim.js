@@ -1,11 +1,165 @@
-import { CatmullRomCurve3, MathUtils, Vector3 } from 'three';
+import { CatmullRomCurve3, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { halfAngle, noseOffset } from './vision.js';
+import { residualMlpForward, RESIDUAL_MAX_ACCEL_MPS2 } from './residual_mlp_weights.js';
 
 const G = 9.81;
 const SIM_DT = 1 / 120;
 const RECORD_DT = 1 / 60;
 const MAX_DURATION = 11.8;
 const INTERCEPT_RADIUS = 2.0;
+
+export const DEFAULT_OGL_PARAMS = Object.freeze({
+  autopilotTau: 0.055,
+  tGoMin: 0.12,
+  maxGainMult: 1.85,
+  singerTauM: 0.32,
+  fovHalfAngleRad: (80 * Math.PI) / 180,
+  fovDeadzoneRatio: 0.80,
+  fovBarrierGain: 0.75,
+  closingFloorRatio: 0.50,
+  minEffectiveRange: 0.25,
+});
+
+function smoothstepUnit(x) {
+  const c = MathUtils.clamp(x, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * 2nd-order kinematic state propagation for vision inference/transport latency compensation.
+ * Mirrors guidance::core::propagate_target_state() in src/cpp/core/guidance_3d_core.cpp.
+ */
+export function propagateTargetState(detPos, detVel, detAccel, latencySec, maxLatencySec = 0.20) {
+  const dtMax = Math.max(maxLatencySec, 0);
+  const dt = MathUtils.clamp(latencySec, 0, dtMax);
+  const accel = detAccel ? detAccel.clone() : new Vector3();
+  const pos = detPos.clone()
+    .addScaledVector(detVel, dt)
+    .addScaledVector(accel, 0.5 * dt * dt);
+  const vel = detVel.clone().addScaledVector(accel, dt);
+  return { pos, vel, accel };
+}
+
+/**
+ * Closed-form 1-constraint KKT FOV barrier with an inner deadzone (default 80% of half FOV).
+ * Mirrors GuidanceController3DCore::apply_fov_barrier() in src/cpp/core/guidance_3d_core.cpp.
+ */
+export function applyFovBarrier(aBase, uR, uCam, aMax, params = DEFAULT_OGL_PARAMS) {
+  const thetaMax = Math.max(params.fovHalfAngleRad ?? DEFAULT_OGL_PARAMS.fovHalfAngleRad, 1e-3);
+  const deadzone = MathUtils.clamp(params.fovDeadzoneRatio ?? DEFAULT_OGL_PARAMS.fovDeadzoneRatio, 0, 0.99);
+  const thetaOn = thetaMax * deadzone;
+  const cosTheta = MathUtils.clamp(uCam.dot(uR), -1, 1);
+  const out = aBase.clone();
+  if (cosTheta >= Math.cos(thetaOn)) {
+    return clampVecLength(out, aMax);
+  }
+
+  const theta = Math.acos(cosTheta);
+  const denom = Math.max(thetaMax - thetaOn, 1e-4);
+  const eta = MathUtils.clamp((theta - thetaOn) / denom, 0, 1);
+
+  const pullRaw = uR.clone().addScaledVector(uCam, -uR.dot(uCam));
+  const pullNormSq = pullRaw.lengthSq();
+  if (pullNormSq < 1e-8) {
+    return clampVecLength(out, aMax);
+  }
+
+  const dHatPull = pullRaw.divideScalar(Math.sqrt(pullNormSq));
+  const gain = params.fovBarrierGain ?? DEFAULT_OGL_PARAMS.fovBarrierGain;
+  const reqInward = gain * aMax - out.dot(dHatPull);
+  if (reqInward <= 0) {
+    return clampVecLength(out, aMax);
+  }
+  return clampVecLength(out.addScaledVector(dHatPull, eta * eta * reqInward), aMax);
+}
+
+/**
+ * Pure 3D Zarchan 1st-order lag OGL + Singer switchback decay + optional KKT FOV barrier.
+ * Mirrors GuidanceController3DCore::compute_pursuit_accel(..., GuidanceMode::OglSingerFov, ...).
+ */
+export function computeOglSingerFovAccel(input, params = DEFAULT_OGL_PARAMS, applyBarrier = true) {
+  const {
+    selfPos,
+    selfVel,
+    targetPos,
+    targetVel,
+    targetAccel = null,
+    selfAccel = null,
+    selfBoresight = null,
+    navConstant = 4.2,
+    maxAccel = 14.0 * G,
+    minEffectiveRange = params.minEffectiveRange ?? 0.25,
+  } = input;
+
+  const rVec = new Vector3().subVectors(targetPos, selfPos);
+  const dist = Math.max(rVec.length(), 1e-3);
+  const uR = rVec.clone().divideScalar(dist);
+
+  const vRel = new Vector3().subVectors(targetVel, selfVel);
+  const vClosing = -vRel.dot(uR);
+  const omegaLos = new Vector3().crossVectors(rVec, vRel).divideScalar(dist * dist);
+
+  const effDist = Math.max(dist, minEffectiveRange);
+  const omegaLosCmd = new Vector3().crossVectors(rVec, vRel).divideScalar(effDist * effDist);
+  const terminalTaper = Math.min(1, dist / Math.max(minEffectiveRange, 1e-3));
+
+  const selfSpeed = selfVel.length();
+  const uM = selfSpeed > 1e-3 ? selfVel.clone().divideScalar(selfSpeed) : uR.clone();
+
+  let uCam = uM;
+  if (selfBoresight) {
+    const bNormSq = selfBoresight.lengthSq();
+    if (bNormSq > 1e-8) {
+      uCam = selfBoresight.clone().divideScalar(Math.sqrt(bNormSq));
+    }
+  }
+
+  const closingFloor = params.closingFloorRatio ?? DEFAULT_OGL_PARAMS.closingFloorRatio;
+  const vClosingEff = Math.max(vClosing, 1.0, closingFloor * selfSpeed);
+  const tGo = dist / vClosingEff;
+
+  const tGoMin = Math.max(params.tGoMin ?? DEFAULT_OGL_PARAMS.tGoMin, 1e-3);
+  const tau = params.autopilotTau ?? DEFAULT_OGL_PARAMS.autopilotTau;
+  const maxGainMult = Math.max(params.maxGainMult ?? DEFAULT_OGL_PARAMS.maxGainMult, 1.0);
+  let gammaClamped = 1.0;
+  let kLag = 0.0;
+  let sBlend = 0.0;
+
+  if (tau > 1e-4) {
+    const xMin = Math.max(tGoMin / tau, 1.5);
+    const xEval = Math.max(tGo / tau, xMin);
+    const e1 = Math.exp(-xEval);
+    const e2 = e1 * e1;
+    const gX = e1 + xEval - 1.0;
+    const x2 = xEval * xEval;
+    const x3 = x2 * xEval;
+    const num = 2.0 * x2 * gX;
+    const den = 2.0 * x3 + 3.0 + 6.0 * xEval - 6.0 * x2 - 12.0 * xEval * e1 - 3.0 * e2;
+    if (den > 1e-6) {
+      gammaClamped = MathUtils.clamp(num / den, 1.0, maxGainMult);
+      kLag = gX / x2;
+    }
+    sBlend = smoothstepUnit((tGo - 0.25 * tGoMin) / (0.75 * tGoMin));
+  }
+
+  const nEff = navConstant * (1.0 + sBlend * (gammaClamped - 1.0));
+  const aRaw = new Vector3().crossVectors(omegaLosCmd, uM).multiplyScalar(nEff * vClosingEff);
+
+  if (selfAccel && sBlend > 0 && kLag > 0) {
+    const aMPerp = selfAccel.clone().addScaledVector(uM, -selfAccel.dot(uM));
+    aRaw.addScaledVector(aMPerp, -(sBlend * nEff * kLag));
+  }
+  if (targetAccel) {
+    const aTgtPerp = targetAccel.clone().addScaledVector(uR, -targetAccel.dot(uR));
+    const tauM = params.singerTauM ?? DEFAULT_OGL_PARAMS.singerTauM;
+    const singerDecay = tauM > 1e-4 ? Math.exp(-tGo / tauM) : 0.0;
+    aRaw.addScaledVector(aTgtPerp, 0.5 * nEff * singerDecay);
+  }
+
+  const a0 = aRaw.addScaledVector(uM, -aRaw.dot(uM)).multiplyScalar(terminalTaper);
+  const aCmd = applyBarrier ? applyFovBarrier(a0, uR, uCam, maxAccel, params) : a0;
+  return { aCmd, omegaLos, vClosing, tGo, nEff, uR, uCam };
+}
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -116,6 +270,75 @@ function createSingerTelegraphField(rng, evadeG) {
 }
 
 /**
+ * Lightweight 6-DoF attitude/thrust adapter for the interceptor (body +Y thrust, -Z forward, +X right).
+ * Decouples the tilted FPV camera boresight (uCam) from velocity (uM) and outputs gravity-compensated inertial accel.
+ */
+export function stepInterceptor6DoF(body, aCmd, obsVel, dt, opts = {}) {
+  const camTiltDeg = MathUtils.clamp(Number.isFinite(opts.camTiltDeg) ? opts.camTiltDeg : 25, 0, 45);
+  const attitudeTau = Math.max(opts.attitudeTau ?? 0.02, 1e-3);
+  const thrustTau = Math.max(opts.thrustTau ?? 0.03, 1e-3);
+  const maxRateRad = MathUtils.degToRad(Math.max(opts.maxRateDegSec ?? 1000, 10));
+  const maxAccel = opts.maxAccel ?? 14.0 * G;
+
+  const fDes = new Vector3(aCmd.x, aCmd.y + G, aCmd.z);
+  const tDes = Math.max(fDes.length(), 0.25 * G);
+  const yB = fDes.clone().divideScalar(tDes);
+
+  // Align horizontal heading with interceptor velocity (fallback -Z).
+  let hDir = new Vector3(obsVel.x, 0, obsVel.z);
+  if (hDir.lengthSq() < 1e-4) hDir.set(0, 0, -1);
+  else hDir.normalize();
+
+  let xB = new Vector3().crossVectors(hDir, yB);
+  if (xB.lengthSq() < 1e-6) {
+    xB.set(1, 0, 0);
+  } else {
+    xB.normalize();
+  }
+  const zB = new Vector3().crossVectors(xB, yB).normalize();
+  const rotMat = new Matrix4().makeBasis(xB, yB, zB);
+  const qDes = new Quaternion().setFromRotationMatrix(rotMat);
+
+  if (!body.qBody) {
+    body.qBody = qDes.clone();
+    body.omegaBody = new Vector3();
+  } else {
+    const prevQ = body.qBody.clone();
+    const alphaAtt = 1 - Math.exp(-dt / attitudeTau);
+    const angle = body.qBody.angleTo(qDes);
+    const maxStep = maxRateRad * dt;
+    const stepFrac = angle > 1e-6 ? Math.min(alphaAtt, maxStep / angle) : 1;
+    body.qBody.slerp(qDes, stepFrac).normalize();
+    const dq = prevQ.clone().invert().multiply(body.qBody);
+    if (dq.w < 0) { dq.x = -dq.x; dq.y = -dq.y; dq.z = -dq.z; dq.w = -dq.w; }
+    const sinHalf = Math.hypot(dq.x, dq.y, dq.z);
+    if (sinHalf > 1e-8) {
+      const rotAng = 2 * Math.atan2(sinHalf, dq.w);
+      const scale = rotAng / (sinHalf * dt);
+      body.omegaBody = new Vector3(dq.x * scale, dq.y * scale, dq.z * scale);
+    } else {
+      body.omegaBody = new Vector3();
+    }
+  }
+
+  if (!Number.isFinite(body.thrust)) body.thrust = tDes;
+  const alphaThrust = 1 - Math.exp(-dt / thrustTau);
+  body.thrust += (tDes - body.thrust) * alphaThrust;
+
+  // Actual inertial acceleration (thrust along body +Y, minus gravity).
+  const aActual = new Vector3(0, body.thrust, 0).applyQuaternion(body.qBody);
+  aActual.y -= G;
+  clampVecLength(aActual, maxAccel);
+
+  // Tilted FPV camera quaternion (+tilt around body +X pitches nose -Z upward toward +Y).
+  const qTilt = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), MathUtils.degToRad(camTiltDeg));
+  const qCam = body.qBody.clone().multiply(qTilt).normalize();
+  const uCam = new Vector3(0, 0, -1).applyQuaternion(qCam).normalize();
+
+  return { qBody: body.qBody.clone(), qCam, uCam, aActual, omegaBody: body.omegaBody.clone(), fDesUnit: yB };
+}
+
+/**
  * Generates a closed-loop 3D stochastic engagement combining all 3 non-periodic algorithms:
  *  1. Non-uniform random 3D switchback control points + Centripetal Catmull-Rom Spline.
  *  2. 3-octave seeded Perlin fractal noise (FBM) superimposed along the spline.
@@ -126,12 +349,15 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   const rng = mulberry32(seed);
   const rand = (min, max) => min + rng() * (max - min);
 
-  const guidanceLaw = sandbox.guidanceLaw || 'apn';
+  const guidanceLaw = sandbox.guidanceLaw || 'ogl_singer_fov';
+  const physicsMode = sandbox.physicsMode === '6dof' ? '6dof' : '3dof';
+  const camTiltDeg = MathUtils.clamp(Number.isFinite(sandbox.camTiltDeg) ? sandbox.camTiltDeg : 25, 0, 45);
   const navConstant = MathUtils.clamp(Number.isFinite(sandbox.navConstant) ? sandbox.navConstant : 4.2, 2.0, 6.0);
   const fovDeg = MathUtils.clamp(Number.isFinite(sandbox.fovDeg) ? sandbox.fovDeg : halfAngle * 2, 60, 160);
   const fovHalfDeg = fovDeg * 0.5;
+  const singerTauM = MathUtils.clamp(Number.isFinite(sandbox.singerTauM) ? sandbox.singerTauM : DEFAULT_OGL_PARAMS.singerTauM, 0.10, 1.50);
   const maxVisionRange = MathUtils.clamp(Number.isFinite(sandbox.maxVisionRange) ? sandbox.maxVisionRange : 35, 15, 60);
-  const evadeG = MathUtils.clamp(Number.isFinite(sandbox.evasionG) ? sandbox.evasionG : 3.2, 1.0, 4.0);
+  const evadeG = MathUtils.clamp(Number.isFinite(sandbox.evasionG) ? sandbox.evasionG : 1.5, 1.0, 4.0);
   const tgtSpeed = MathUtils.clamp(Number.isFinite(sandbox.targetSpeed) ? sandbox.targetSpeed : rand(28, 38), 20, 50);
 
   const launchOrigin = new Vector3(0, 12, 0);
@@ -260,15 +486,41 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
 
   const frames = [];
   let contactTime = null;
+  let missTime = null;
   let closestRange = Infinity;
   let nextRecordTime = 0;
   let postContactEnd = MAX_DURATION;
 
   const maxObsAccel = 14.0 * G;
-  const autopilotTau = 0.055; // 1st-order airframe/actuator lag [s]
+  const autopilotTau = 0.055; // 3-DoF 1st-order airframe/actuator lag [s]
+  const attitudeTau6DoF = 0.02; // 6-DoF agile interceptor attitude lag [s]
+  const thrustTau6DoF = 0.03;   // 6-DoF agile interceptor thrust lag [s]
+  const maxRate6DoFDegSec = 1000;
+  const oglParams = {
+    ...DEFAULT_OGL_PARAMS,
+    // Combine thrust lag (30 ms) + attitude lag (20 ms) in 6-DoF agile quad mode.
+    autopilotTau: physicsMode === '6dof' ? (thrustTau6DoF + attitudeTau6DoF) : autopilotTau,
+    singerTauM,
+    fovHalfAngleRad: MathUtils.degToRad(fovHalfDeg),
+  };
   const obsAccActual = new Vector3();
   const obsAccCue = new Vector3();
+  const body6DoF = { qBody: null, thrust: G, omegaBody: new Vector3() };
+  let curQBody = null;
+  let curQCam = null;
+  const curUCam = obsVel.clone().normalize();
+  const curFDesUnit = new Vector3(0, 1, 0);
+  const rlObs = new Float32Array(18);
+  const rlOut = new Float32Array(3);
+  const rlPrevU = new Vector3();
+  const rlU = new Vector3();
+  const rlPrevABase = new Vector3();
+  const rlPrevOmegaLos = new Vector3();
+  let rlPrevDist = obsPos.distanceTo(tgtPos);
+  let rlPrevVc = obsSpeed + tgtSpeed;
+  let rlPrevTGo = rlPrevDist / Math.max(rlPrevVc, 1.0);
   let lockStartTime = null;
+  let peakCmdG = 0;
   const tgtAcc = new Vector3();
   const evadeModes = ['zigzag_3d', 'switchback_dive', 'corkscrew_weave'];
   const evadeMode = evadeModes[Math.floor(rng() * evadeModes.length)];
@@ -277,12 +529,16 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   for (let step = 0; step <= totalSteps; step++) {
     const t = step * SIM_DT;
 
-    // 1. OV5647 FOV & range check.
+    // 1. OV5647 FOV & range check (nose apex stays pinned to body forward -Z; cone rotates to uCam in 6-DoF).
     const obsAxis = obsVel.clone().normalize();
-    const nose = obsPos.clone().addScaledVector(obsAxis, noseOffset);
+    const bodyForward = (physicsMode === '6dof' && curQBody)
+      ? new Vector3(0, 0, -1).applyQuaternion(curQBody).normalize()
+      : obsAxis;
+    const boresightAxis = physicsMode === '6dof' ? curUCam : obsAxis;
+    const nose = obsPos.clone().addScaledVector(bodyForward, noseOffset);
     const toTarget = new Vector3().subVectors(tgtPos, nose);
     const trueRange = obsPos.distanceTo(tgtPos);
-    const offBoresightDeg = MathUtils.radToDeg(obsAxis.angleTo(toTarget));
+    const offBoresightDeg = MathUtils.radToDeg(boresightAxis.angleTo(toTarget));
     const inAngle = offBoresightDeg <= fovHalfDeg + 1e-6;
     const inRange = trueRange <= maxVisionRange;
     const insideFov = inAngle && inRange;
@@ -337,11 +593,11 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     }
 
     let predictedPos = null;
+    let propagatedTarget = null;
     if (estTargetPos) {
       const age = Math.min(0.25, Math.max(0, t - lastDetectionCaptureTime));
-      predictedPos = estTargetPos.clone()
-        .addScaledVector(estTargetVel, age)
-        .addScaledVector(estTargetAcc, 0.5 * age * age);
+      propagatedTarget = propagateTargetState(estTargetPos, estTargetVel, estTargetAcc, age, 0.25);
+      predictedPos = propagatedTarget.pos;
     }
 
     // 4. Two-phase interceptor guidance with smooth handover & 1st-order autopilot lag.
@@ -349,7 +605,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     let losRate = null;
     let closing = 0;
 
-    if (contactTime === null) {
+    if (contactTime === null && missTime === null) {
       // Mid-course lead-intercept PNG (keeps interceptor on collision triangle before 35 m vision lock).
       const cueAge = Math.min(0.5, Math.max(0, t - cueTime));
       const cuePred = cuePos.clone().addScaledVector(cueVel, cueAge);
@@ -366,7 +622,12 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       obsAccCue.addScaledVector(obsAxis, -obsAccCue.dot(obsAxis));
       clampVecLength(obsAccCue, maxObsAccel * 0.85);
 
-      if (insideFov && predictedPos) {
+      // Keep short terminal coasting on propagated state during brief <= 12m crossing excursions.
+      const coastActive = !insideFov && predictedPos !== null
+        && trueRange <= 12.0 && lastDetectionCaptureTime !== null
+        && (t - lastDetectionCaptureTime) <= 0.25;
+
+      if ((insideFov || coastActive) && predictedPos) {
         if (lockStartTime === null) lockStartTime = t;
         const rVec = new Vector3().subVectors(predictedPos, obsPos);
         const dist = Math.max(rVec.length(), 0.25);
@@ -379,37 +640,126 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         const vClosingEff = Math.max(closing, obsSpeed * 0.75);
         const perpErr = uR.clone().addScaledVector(obsAxis, -uR.dot(obsAxis));
 
-        if (guidanceLaw === 'pp') {
-          obsAccCmd.copy(perpErr).multiplyScalar(navConstant * obsSpeed * 0.65);
-        } else if (guidanceLaw === 'png') {
-          obsAccCmd.copy(new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(navConstant * vClosingEff));
-        } else {
-          // Pure 3D Augmented PNG + small boresight hold term.
-          const aPng = new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(navConstant * vClosingEff);
-          const aTgtPerp = estTargetAcc.clone().addScaledVector(uR, -estTargetAcc.dot(uR));
-          obsAccCmd.copy(aPng)
-            .addScaledVector(aTgtPerp, 0.5 * navConstant)
-            .addScaledVector(perpErr, 12.0);
-        }
         // Smooth 0.20 s blend from mid-course cue to terminal vision guidance.
         const blend = MathUtils.smoothstep((t - lockStartTime) / 0.20, 0, 1);
-        obsAccCmd.lerp(obsAccCue, 1 - blend);
-        obsAccCmd.addScaledVector(obsAxis, -obsAccCmd.dot(obsAxis));
-        clampVecLength(obsAccCmd, maxObsAccel);
+
+        if (guidanceLaw === 'ogl_singer_fov' || guidanceLaw === 'ogl_singer_fov_rl') {
+          const oglRes = computeOglSingerFovAccel({
+            selfPos: obsPos,
+            selfVel: obsVel,
+            targetPos: propagatedTarget.pos,
+            targetVel: propagatedTarget.vel,
+            targetAccel: propagatedTarget.accel,
+            selfAccel: obsAccActual,
+            selfBoresight: boresightAxis,
+            navConstant,
+            maxAccel: maxObsAccel,
+            minEffectiveRange: 0.25,
+          }, oglParams, false);
+          closing = oglRes.vClosing;
+          losRate = oglRes.omegaLos.length();
+          obsAccCmd.copy(oglRes.aCmd);
+          obsAccCmd.lerp(obsAccCue, 1 - blend);
+          obsAccCmd.addScaledVector(obsAxis, -obsAccCmd.dot(obsAxis));
+
+          if (guidanceLaw === 'ogl_singer_fov_rl') {
+            if (step % 4 === 0) {
+              const qInv = curQBody ? curQBody.clone().invert() : new Quaternion();
+              const yBodyW = curQBody ? new Vector3(0, 1, 0).applyQuaternion(curQBody) : new Vector3(0, 1, 0);
+              const eAttB = curFDesUnit.clone().sub(yBodyW).applyQuaternion(qInv);
+              const omegaMax = MathUtils.degToRad(500);
+              const omB = body6DoF.omegaBody;
+              const omLosB = rlPrevOmegaLos.clone().applyQuaternion(qInv);
+              const aBaseB = rlPrevABase.clone().applyQuaternion(qInv);
+              const daPrevB = rlPrevU.clone().multiplyScalar(RESIDUAL_MAX_ACCEL_MPS2).applyQuaternion(qInv);
+              rlObs[0] = eAttB.x; rlObs[1] = eAttB.y; rlObs[2] = eAttB.z;
+              rlObs[3] = MathUtils.clamp(omB.x / omegaMax, -2, 2);
+              rlObs[4] = MathUtils.clamp(omB.y / omegaMax, -2, 2);
+              rlObs[5] = MathUtils.clamp(omB.z / omegaMax, -2, 2);
+              rlObs[6] = MathUtils.clamp(rlPrevDist / 35.0, 0, 8);
+              rlObs[7] = MathUtils.clamp(rlPrevVc / 100.0, -1, 2);
+              rlObs[8] = MathUtils.clamp(omLosB.x / 4.0, -3, 3);
+              rlObs[9] = MathUtils.clamp(omLosB.y / 4.0, -3, 3);
+              rlObs[10] = MathUtils.clamp(omLosB.z / 4.0, -3, 3);
+              rlObs[11] = MathUtils.clamp(rlPrevTGo / 1.5, 0, 2);
+              rlObs[12] = MathUtils.clamp(aBaseB.x / maxObsAccel, -1.5, 1.5);
+              rlObs[13] = MathUtils.clamp(aBaseB.y / maxObsAccel, -1.5, 1.5);
+              rlObs[14] = MathUtils.clamp(aBaseB.z / maxObsAccel, -1.5, 1.5);
+              rlObs[15] = MathUtils.clamp(daPrevB.x / maxObsAccel, -1, 1);
+              rlObs[16] = MathUtils.clamp(daPrevB.y / maxObsAccel, -1, 1);
+              rlObs[17] = MathUtils.clamp(daPrevB.z / maxObsAccel, -1, 1);
+              residualMlpForward(rlObs, rlOut);
+              rlU.set(rlOut[0], rlOut[1], rlOut[2]);
+              rlPrevU.copy(rlU);
+            }
+            if (curQBody && rlU.lengthSq() > 0) {
+              const daW = rlU.clone().multiplyScalar(RESIDUAL_MAX_ACCEL_MPS2).applyQuaternion(curQBody);
+              daW.addScaledVector(obsAxis, -daW.dot(obsAxis));
+              obsAccCmd.add(daW);
+            }
+          }
+          rlPrevABase.copy(obsAccCmd);
+          rlPrevOmegaLos.copy(oglRes.omegaLos);
+          rlPrevDist = trueRange;
+          rlPrevVc = oglRes.vClosing;
+          rlPrevTGo = oglRes.tGo;
+
+          // Apply KKT FOV barrier AFTER handover blend and residual add, immediately BEFORE final clip.
+          obsAccCmd.copy(applyFovBarrier(obsAccCmd, oglRes.uR, oglRes.uCam, maxObsAccel, oglParams));
+        } else {
+          if (guidanceLaw === 'pp') {
+            obsAccCmd.copy(perpErr).multiplyScalar(navConstant * obsSpeed * 0.65);
+          } else if (guidanceLaw === 'png') {
+            obsAccCmd.copy(new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(navConstant * vClosingEff));
+          } else {
+            // Pure 3D Augmented PNG + small boresight hold term.
+            const aPng = new Vector3().crossVectors(omegaLos, obsAxis).multiplyScalar(navConstant * vClosingEff);
+            const aTgtPerp = estTargetAcc.clone().addScaledVector(uR, -estTargetAcc.dot(uR));
+            obsAccCmd.copy(aPng)
+              .addScaledVector(aTgtPerp, 0.5 * navConstant)
+              .addScaledVector(perpErr, 12.0);
+          }
+          obsAccCmd.lerp(obsAccCue, 1 - blend);
+          obsAccCmd.addScaledVector(obsAxis, -obsAccCmd.dot(obsAxis));
+          clampVecLength(obsAccCmd, maxObsAccel);
+        }
       } else {
         lockStartTime = null;
         closing = closingCue;
         obsAccCmd.copy(obsAccCue);
+        rlPrevABase.copy(obsAccCue);
+        rlPrevOmegaLos.copy(omegaCue);
+        rlPrevDist = trueRange;
+        rlPrevVc = closingCue;
+        rlPrevTGo = trueRange / Math.max(closingCue, 1.0);
+        if (step % 4 === 0) { rlU.set(0, 0, 0); rlPrevU.set(0, 0, 0); }
       }
-      // 1st-order airframe/actuator response lag prevents instant step-snaps.
-      const lagAlpha = 1 - Math.exp(-SIM_DT / autopilotTau);
-      obsAccActual.lerp(obsAccCmd, lagAlpha);
-      clampVecLength(obsAccActual, maxObsAccel);
+      peakCmdG = Math.max(peakCmdG, obsAccCmd.length() / G);
+      if (physicsMode === '6dof') {
+        const res6 = stepInterceptor6DoF(body6DoF, obsAccCmd, obsVel, SIM_DT, {
+          camTiltDeg,
+          attitudeTau: attitudeTau6DoF,
+          thrustTau: thrustTau6DoF,
+          maxRateDegSec: maxRate6DoFDegSec,
+          maxAccel: maxObsAccel,
+        });
+        curQBody = res6.qBody;
+        curQCam = res6.qCam;
+        curUCam.copy(res6.uCam);
+        curFDesUnit.copy(res6.fDesUnit);
+        obsAccActual.copy(res6.aActual);
+      } else {
+        // 1st-order airframe/actuator response lag prevents instant step-snaps.
+        const lagAlpha = 1 - Math.exp(-SIM_DT / autopilotTau);
+        obsAccActual.lerp(obsAccCmd, lagAlpha);
+        clampVecLength(obsAccActual, maxObsAccel);
+        curUCam.copy(obsAxis);
+      }
     } else {
       obsAccActual.multiplyScalar(Math.exp(-SIM_DT / 0.25));
     }
 
-    const evading = contactTime === null;
+    const evading = contactTime === null && missTime === null;
 
     // 5. Record 60 Hz playback frame.
     if (t + 1e-9 >= nextRecordTime) {
@@ -440,7 +790,11 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         seekerPhase,
         angle: offBoresightDeg,
         nose,
+        obsQuaternion: curQBody ? curQBody.clone() : null,
+        camQuaternion: curQCam ? curQCam.clone() : null,
+        boresightVec: curUCam.clone(),
         confirmed: contactTime !== null,
+        missed: missTime !== null,
       });
       nextRecordTime += RECORD_DT;
     }
@@ -451,7 +805,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     const prevObs = obsPos.clone();
     const prevTgt = tgtPos.clone();
 
-    if (contactTime === null) {
+    if (contactTime === null && missTime === null) {
       const deriv = curveDerivatives(uParam);
       // Curvature-limited cornering speed: real FPV pilots brake into sharp hairpins so normal G stays <= maxTgtNormalAcc!
       const cornerCap = deriv.kappa > 1e-4 ? Math.sqrt(maxTgtNormalAcc / deriv.kappa) : tgtSpeed;
@@ -487,6 +841,10 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       if (t + SIM_DT > 0.5 && stepClosest <= INTERCEPT_RADIUS) {
         contactTime = t + SIM_DT;
         postContactEnd = Math.min(MAX_DURATION, contactTime + 1.4);
+      } else if (t + SIM_DT > 0.5 && closestRange <= 30.0 && stepClosest > closestRange + 1.5) {
+        // First-pass miss: CPA passed without hitting within INTERCEPT_RADIUS.
+        missTime = t + SIM_DT;
+        postContactEnd = Math.min(MAX_DURATION, missTime + 1.0);
       }
     } else {
       obsPos.addScaledVector(obsVel, SIM_DT);
@@ -514,7 +872,10 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     targetGoal: defendedPoint.clone(),
     curveEndpoint: compositeCurveAt(1.0),
     guidanceLaw,
+    physicsMode,
+    camTiltDeg,
     navConstant,
+    singerTauM,
     fovDeg,
     maxVisionRange,
     evasionG: evadeG,
@@ -523,7 +884,10 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
     obsSpeed,
     tgtAlt,
     contactTime,
+    missTime,
     outcome,
+    hadFovLoss,
+    peakCmdG,
     closest: closestRange,
     duration: finalDuration,
     frames,
@@ -560,8 +924,20 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       sampleOut.inCore = f0.inCore;
       sampleOut.seekerPhase = f0.seekerPhase;
       sampleOut.angle = MathUtils.lerp(f0.angle, f1.angle, a);
+      if (f0.obsQuaternion && f1.obsQuaternion) {
+        sampleOut.obsQuaternion = (sampleOut.obsQuaternion || new Quaternion()).slerpQuaternions(f0.obsQuaternion, f1.obsQuaternion, a);
+      } else {
+        sampleOut.obsQuaternion = null;
+      }
+      if (f0.camQuaternion && f1.camQuaternion) {
+        sampleOut.camQuaternion = (sampleOut.camQuaternion || new Quaternion()).slerpQuaternions(f0.camQuaternion, f1.camQuaternion, a);
+      } else {
+        sampleOut.camQuaternion = null;
+      }
       sampleOut.confirmed = contactTime !== null && t >= contactTime;
       sampleOut.contactTime = contactTime;
+      sampleOut.missed = missTime !== null && t >= missTime;
+      sampleOut.missTime = missTime;
       return sampleOut;
     },
   };

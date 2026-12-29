@@ -44,7 +44,9 @@ enum class GuidanceStatus : std::uint8_t {
 
 enum class GuidanceMode : std::uint8_t {
     VectorPNG = 0,
-    TPNG = 1
+    TPNG = 1,
+    OglSingerFov = 2,
+    OglSingerFovRL = 3
 };
 
 struct Detection2DCore {

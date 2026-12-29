@@ -24,8 +24,6 @@ npm.cmd --prefix web/sky-carrier run dev
 - 카메라: `1` 추적, `2` 궤도, `3` 자유(WASD, Q/E, Shift), `4` 지상, `5` 1인칭
 - 재생: `Space`, `←`/`→` 5초 이동, 0.25~8배속, 타임라인의 기동 이름을 누르면 해당 장면으로 이동
 - `[`/`]` 또는 정보 박스를 눌러 기체 선택, `H`로 화면 정리
-- 하늘과 조명: [Table Mountain 2 (Pure Sky)](https://polyhaven.com/a/table_mountain_2_puresky) 4K HDRI(CC0, 19MB)가 배경과 반사광을 맡는다. 방향광과 안개 색은 이 HDRI에서 잰 값이다. HDRI를 바꾸면 [scene.js](src/flight/scene.js)의 `HDRI_SUN`, `SUN`, `SUNLIGHT`, `HAZE`, `SUN_HAZE`도 다시 맞춰야 한다.
-- 후처리: N8AO, Bloom, Vignette, ACES 톤매핑, SMAA. 프레임이 밀리면 해상도를 낮추면서 N8AO를 끈다.
 - 검사: 이 폴더에서 `node --test tests/flight.test.js tests/cessna.test.js tests/drone.test.js tests/quality.test.js`
 
 **세스나 조종**을 누르면 세스나 172를 최대 4분 동안 조종한다. `W`/`S` 기수 내림/올림, `A`/`D` 좌우 회전, `Q`/`E` 방향타, `Shift` 가속, `Ctrl` 또는 `Z` 감속이다. 브라우저의 `Ctrl+W`(탭 닫기)는 막을 수 없어서 조종 중에는 닫기 전에 확인 창을 띄운다. 자유 카메라에서는 이 키들이 카메라를 움직이고, 기체에는 조종 입력이 들어가지 않는다. 누르는 동안 계속 돌기 때문에 한 바퀴 회전과 공중제비도 된다. 키를 놓으면 회전이 멈추고, 수평에 가까울 때만(30° 이내) 천천히 수평으로 돌아온다. 터치 화면에는 조종 버튼이 나온다. 활주로 밖의 지면에 닿으면 비행이 끝나고 그 자리에서 멈춘다. 조종 버튼을 다시 누르면 새로 시작한다.
