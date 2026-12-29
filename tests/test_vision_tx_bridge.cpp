@@ -118,6 +118,9 @@ void test_tx_null_callback_safe() {
 } // namespace
 
 int main() {
+#ifdef EIGEN_RUNTIME_NO_MALLOC
+    Eigen::internal::set_is_malloc_allowed(false);
+#endif
     test_tx_to_rx_roundtrip();
     test_tx_top16_clamp();
     test_tx_empty_heartbeat_frame();

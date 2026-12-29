@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateEngagement } from '../../web/sky-carrier/src/replay/sim.js';
+import { generateEngagement } from '../../web/sandbox/src/replay/sim.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outPath = resolve(here, 'fixtures/eval_200_seeds.json');

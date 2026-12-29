@@ -8,7 +8,8 @@ fi
 key=$(printf '%s' "$src" | sha256sum | cut -c1-12)
 work="$HOME/.cache/test-guidance/xiao-$key"
 out="$src/build"
-mkdir -p "$work/main/core" "$out"
+mkdir -p "$work/main/core" "$work/main/include" "$out"
+cp -r "$src/../../include/aerokit" "$work/main/include/"
 cd "$work"
 for f in CMakeLists.txt sdkconfig.defaults main/CMakeLists.txt main/main.cpp main/precision.hpp; do
     cmp -s "$src/$f" "$f" || cp "$src/$f" "$f"

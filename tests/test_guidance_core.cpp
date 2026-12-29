@@ -384,6 +384,9 @@ void test_ogl_singer_fov_rl_finite_and_bounded() {
 } // namespace
 
 int main() {
+#ifdef EIGEN_RUNTIME_NO_MALLOC
+    Eigen::internal::set_is_malloc_allowed(false);
+#endif
     test_guidance_vector_png_and_tpng_match_finite();
     test_guidance_invalid_mode_returns_error();
     test_guidance_zero_distance_and_hover_attitude();

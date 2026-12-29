@@ -1,7 +1,11 @@
+#include "eigen_workspace.hpp"
 #include "inekf_core.hpp"
+
+#include <aerokit/estimation/inekf.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <new>
 
 namespace guidance::core {
 
@@ -209,3 +213,87 @@ void TargetInEKFCore::update(
 }
 
 } // namespace guidance::core
+
+namespace AeroKit::Estimation {
+
+namespace {
+using Impl = ::guidance::core::TargetInEKFCore;
+
+static_assert(sizeof(Impl) <= TargetInEKFCore::kStorageSize, "TargetInEKFCore static storage too small");
+static_assert(alignof(Impl) <= TargetInEKFCore::kStorageAlign, "TargetInEKFCore static storage under-aligned");
+
+inline Impl* as_impl(std::byte* storage) noexcept {
+    return std::launder(reinterpret_cast<Impl*>(storage));
+}
+
+inline const Impl* as_impl(const std::byte* storage) noexcept {
+    return std::launder(reinterpret_cast<const Impl*>(storage));
+}
+} // namespace
+
+TargetInEKFCore::TargetInEKFCore(
+    Core::Real fx,
+    Core::Real fy,
+    Core::Real cx,
+    Core::Real cy,
+    Core::Real target_real_width,
+    const Core::Mat3r* cam_to_body_rot
+) noexcept {
+    ::new (static_cast<void*>(storage_)) Impl(fx, fy, cx, cy, target_real_width, cam_to_body_rot);
+}
+
+TargetInEKFCore::~TargetInEKFCore() noexcept {
+    as_impl(storage_)->~Impl();
+}
+
+void TargetInEKFCore::reset() noexcept {
+    as_impl(storage_)->reset();
+}
+
+void TargetInEKFCore::pixel_to_world_bearing_and_depth(
+    const Core::Vec2r& uv,
+    Core::Real w_px,
+    const Core::Mat3r& self_rot_world,
+    const Core::Vec3r* omega_self,
+    Core::Real shutter_dt,
+    Core::Vec3r& out_bearing,
+    Core::Real& out_depth
+) const noexcept {
+    as_impl(storage_)->pixel_to_world_bearing_and_depth(
+        uv, w_px, self_rot_world, omega_self, shutter_dt, out_bearing, out_depth
+    );
+}
+
+void TargetInEKFCore::predict(Core::Real dt) noexcept {
+    as_impl(storage_)->predict(dt);
+}
+
+void TargetInEKFCore::update(
+    const Core::Vec2r& uv,
+    Core::Real w_px,
+    const Core::Vec3r& self_pos_world,
+    const Core::Mat3r& self_rot_world,
+    Core::Real dt,
+    Core::Real latency_sec,
+    const Core::Vec3r* omega_self,
+    Core::Real shutter_dt,
+    const Core::Vec3r* target_accel_est,
+    Core::Vec3r& out_future_pos,
+    Core::Vec3r& out_vel
+) noexcept {
+    as_impl(storage_)->update(
+        uv,
+        w_px,
+        self_pos_world,
+        self_rot_world,
+        dt,
+        latency_sec,
+        omega_self,
+        shutter_dt,
+        target_accel_est,
+        out_future_pos,
+        out_vel
+    );
+}
+
+} // namespace AeroKit::Estimation

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["scikit-build-core>=0.9", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "aerokit"
+version = "0.2.0"
+description = "AeroKit zero-heap C++20 GNC SDK Python bindings"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.24"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.packages = ["python/aerokit"]
+cmake.args = ["-DAEROKIT_BUILD_PYTHON=ON", "-DAEROKIT_BUILD_TESTS=OFF"]

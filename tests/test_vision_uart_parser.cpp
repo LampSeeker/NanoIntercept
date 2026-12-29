@@ -183,6 +183,9 @@ void test_encoder_bounds_check() {
 } // namespace
 
 int main() {
+#ifdef EIGEN_RUNTIME_NO_MALLOC
+    Eigen::internal::set_is_malloc_allowed(false);
+#endif
     test_valid_packet_roundtrip();
     test_zero_detection_packet();
     test_fragmented_byte_by_byte_stream();

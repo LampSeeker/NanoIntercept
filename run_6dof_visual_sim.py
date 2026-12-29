@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+import time
 from typing import List, Optional, Sequence, Tuple
 
 import cv2
@@ -28,6 +29,8 @@ class SimulationSummary:
     occluded_frames: int
     reacquired_after_occlusion: bool
     video_path: Optional[Path]
+    backend: str = "python"
+    avg_step_us: float = 0.0
 
 
 def _draw_hud_frame(
@@ -124,6 +127,7 @@ def run_6dof_scenario(
     output_dir: Optional[Path] = None,
     use_kalman_net: bool = False,
     seed: int = 42,
+    backend: str = "python",
 ) -> SimulationSummary:
     """Run a 6-DoF closed-loop visual simulation with OpenCV-rendered camera frames."""
     dt = 0.02
@@ -173,6 +177,7 @@ def run_6dof_scenario(
         latency_sec=0.035,
         use_gmc=True,
         use_kalman_net=use_kalman_net,
+        backend=backend,
     )
 
     writer = None
@@ -192,6 +197,7 @@ def run_6dof_scenario(
 
     self_hist: List[np.ndarray] = []
     target_hist: List[np.ndarray] = []
+    pipeline_time_sec = 0.0
 
     for step in range(max_steps):
         target_vel = target_vel + target_acc * dt
@@ -217,6 +223,7 @@ def run_6dof_scenario(
             else []
         )
 
+        t_step0 = time.perf_counter()
         out = pipeline.step_from_detections(
             detections=dets,
             self_pos=drone.pos,
@@ -229,6 +236,7 @@ def run_6dof_scenario(
             obstacle_states=obs_states,
             target_accel_est=target_acc,
         )
+        pipeline_time_sec += time.perf_counter() - t_step0
 
         if saw_occlusion and not out.target_occluded and len(dets) > 0 and out.target_track_id == 1:
             reacquired_after_occlusion = True
@@ -258,14 +266,17 @@ def run_6dof_scenario(
     if writer is not None:
         writer.release()
 
+    steps_run = step + 1
     return SimulationSummary(
         scenario=scenario,
-        steps_run=step + 1,
+        steps_run=steps_run,
         min_target_dist=min_target_dist,
         min_obstacle_dist=min_obs_dist,
         occluded_frames=occluded_frames,
         reacquired_after_occlusion=reacquired_after_occlusion,
         video_path=video_path,
+        backend=backend,
+        avg_step_us=(pipeline_time_sec * 1e6) / steps_run,
     )
 
 
@@ -275,6 +286,12 @@ def main() -> None:
         "--scenario",
         choices=["pursuit_occlusion", "obstacle_avoidance", "all"],
         default="all",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=["python", "cpp"],
+        default="python",
+        help="Select guidance pipeline core backend ('python' reference or 'cpp' AeroKit).",
     )
     parser.add_argument("--no-video", action="store_true", help="Disable MP4 video output.")
     parser.add_argument("--kalman-net", action="store_true", help="Enable KalmanNet GRU gain predictor.")
@@ -286,11 +303,12 @@ def main() -> None:
             scenario=sc,
             save_video=not args.no_video,
             use_kalman_net=args.kalman_net,
+            backend=args.backend,
         )
         print(
-            f"[{res.scenario}] steps={res.steps_run} | min_target_dist={res.min_target_dist:.3f}m | "
+            f"[{res.scenario} | {res.backend}] steps={res.steps_run} | min_target_dist={res.min_target_dist:.3f}m | "
             f"min_obs_clearance={res.min_obstacle_dist:.3f}m | occluded_frames={res.occluded_frames} | "
-            f"reacquired={res.reacquired_after_occlusion} | video={res.video_path}"
+            f"reacquired={res.reacquired_after_occlusion} | avg_step={res.avg_step_us:.1f}us | video={res.video_path}"
         )
 
 

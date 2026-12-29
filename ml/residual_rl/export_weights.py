@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 CKPT = HERE / "best_actor.npz"
 HPP_OUT = REPO / "src" / "cpp" / "core" / "residual_mlp_weights.hpp"
-JS_OUT = REPO / "web" / "sky-carrier" / "src" / "replay" / "residual_mlp_weights.js"
+JS_OUT = REPO / "web" / "sandbox" / "src" / "replay" / "residual_mlp_weights.js"
 
 
 def fmt_1d(arr: np.ndarray, cols: int = 8) -> str:

@@ -272,6 +272,7 @@ static void board_and_vision_loop(PipelineRuntime& rt) {
 }
 
 extern "C" void app_main() {
+    Eigen::internal::set_is_malloc_allowed(false);
     constexpr std::array values{8, 5, 3};
     static_assert(sum(values) == 16);
     std::printf("XIAO self-test | ESP32-S3 | IDF %s | sum=%d\n",

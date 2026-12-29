@@ -1,24 +1,71 @@
 cmake_minimum_required(VERSION 3.20)
 project(guidance_core LANGUAGES CXX)
 
-find_package(Eigen3 3.3 REQUIRED NO_MODULE)
-
-add_library(guidance_core STATIC
-    guidance_3d_core.cpp
-    inekf_core.cpp
-    ocsort_core.cpp
-    vision_uart_parser.cpp
-)
-
-target_compile_features(guidance_core PUBLIC cxx_std_20)
-target_include_directories(guidance_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(guidance_core PUBLIC Eigen3::Eigen)
-
+find_package(Eigen3 3.3 QUIET NO_MODULE)
+if(NOT Eigen3_FOUND)
+    find_package(Eigen3 5.0 REQUIRED NO_MODULE)
+endif()
+set(AEROKIT_PROFILE DESKTOP CACHE STRING "AeroKit platform profile")
+set_property(CACHE AEROKIT_PROFILE PROPERTY STRINGS DESKTOP EMBEDDED WASM)
+if(NOT AEROKIT_PROFILE MATCHES "^(DESKTOP|EMBEDDED|WASM)$")
+    message(FATAL_ERROR "AEROKIT_PROFILE must be DESKTOP, EMBEDDED or WASM")
+endif()
 option(GUIDANCE_REAL_DOUBLE "Use double precision in guidance_core" OFF)
-if(GUIDANCE_REAL_DOUBLE)
-    target_compile_definitions(guidance_core PUBLIC GUIDANCE_REAL_DOUBLE)
+option(AEROKIT_REAL_DOUBLE "Use double precision in AeroKit" OFF)
+
+add_library(aerokit_core INTERFACE)
+add_library(AeroKit::Core ALIAS aerokit_core)
+set_target_properties(aerokit_core PROPERTIES EXPORT_NAME Core)
+target_compile_features(aerokit_core INTERFACE cxx_std_20)
+target_include_directories(aerokit_core INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../include>
+    $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(aerokit_core INTERFACE Eigen3::Eigen)
+if(AEROKIT_REAL_DOUBLE OR GUIDANCE_REAL_DOUBLE)
+    target_compile_definitions(aerokit_core INTERFACE AEROKIT_REAL_DOUBLE GUIDANCE_REAL_DOUBLE)
 endif()
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(guidance_core PUBLIC -fno-exceptions -fno-rtti -ffp-contract=off)
+if(MSVC)
+    set(core_flags /GR- /EHs-c- /fp:strict)
+    set(assert_flags /UNDEBUG)
+    set(warning_flags /W4)
+else()
+    set(core_flags -fno-exceptions -fno-rtti -ffp-contract=off)
+    set(assert_flags -UNDEBUG)
+    set(warning_flags -Wall -Wextra -Wpedantic -Werror)
 endif()
+
+if(AEROKIT_PROFILE STREQUAL "EMBEDDED")
+    target_compile_options(aerokit_core INTERFACE ${core_flags})
+endif()
+
+if(AEROKIT_BUILD_TESTS OR AEROKIT_PROFILE STREQUAL "EMBEDDED")
+    target_compile_definitions(aerokit_core INTERFACE EIGEN_RUNTIME_NO_MALLOC)
+    target_compile_options(aerokit_core INTERFACE ${assert_flags})
+endif()
+
+function(aerokit_module name source)
+    add_library(aerokit_${name}_objects OBJECT ${source})
+    target_link_libraries(aerokit_${name}_objects PRIVATE AeroKit::Core)
+    target_compile_options(aerokit_${name}_objects PRIVATE ${core_flags})
+    if(AEROKIT_PROFILE STREQUAL "EMBEDDED")
+        target_compile_options(aerokit_${name}_objects PRIVATE ${warning_flags})
+    endif()
+    add_library(aerokit_${name} STATIC $<TARGET_OBJECTS:aerokit_${name}_objects>)
+    set_target_properties(aerokit_${name} PROPERTIES EXPORT_NAME ${name})
+    target_link_libraries(aerokit_${name} PUBLIC AeroKit::Core)
+    add_library(AeroKit::${name} ALIAS aerokit_${name})
+    target_sources(guidance_core PRIVATE $<TARGET_OBJECTS:aerokit_${name}_objects>)
+endfunction()
+
+# Preserve the original archive and its usage requirements for existing consumers.
+add_library(guidance_core STATIC)
+target_include_directories(guidance_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(guidance_core PUBLIC AeroKit::Core)
+target_compile_options(guidance_core PUBLIC ${core_flags})
+
+aerokit_module(Tracking ocsort_core.cpp)
+aerokit_module(Estimation inekf_core.cpp)
+aerokit_module(Guidance guidance_3d_core.cpp)
+aerokit_module(Comm vision_uart_parser.cpp)

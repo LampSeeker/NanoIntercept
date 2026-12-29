@@ -1,15 +1,19 @@
 <div align="center">
 
-# TEST_Guidance
+# NanoIntercept
 
-**유도·추정·추적 알고리즘을 공부하며 Python → C++20 → ESP32-S3(Zero Heap)까지 단계별로 내려가며 구현·검증한 저장소**
+**작은 드론에 올릴 수 있는 비전 유도·추정·추적(GNC) 파이프라인**
+
+카메라로 움직이는 표적을 **탐지 → 추적 → 3D 위치 추정 → 요격 가속도 계산**까지 수행하는 과정을  
+`Python 시뮬레이터` → `C++20 SDK(Zero-Heap)` → `웹 3D 데모(WASM)` / `ESP32-S3 펌웨어`로 구현·검증한 프로젝트입니다.
 
 </div>
 
-> **프로젝트 한눈에 보기**
-> 1. **Python (`guidance_pipeline/`)** — 탐지(`YOLO26`), 추적(`OC-SORT + GMC`), 상태 추정(`SE₂(3) InEKF / KalmanNet`), 3D 유도(`Vector PNG / TPNG / APN + ZEM`) 수식을 직접 구현하고 6-DoF 합성 카메라 환경에서 검증
-> 2. **C++20 (`src/cpp/`)** — 동일 파이프라인을 PC용 C++20(OpenCV·Eigen)으로 이식해 Python 결과와 비교 검증 (`run_6dof_sim.cpp`, `benchmark_pipeline.cpp`)
-> 3. **임베디드 MCU (`src/cpp/core/` + `firmware/`)** — OpenCV·ONNX·예외·힙 할당을 모두 제거하고 정적 풀 기반으로 축소해 `XIAO ESP32-S3` + `Grove Vision AI V2 (OV5647 160°)` 2보드 UART 구조로 통합 (**QEMU 검증 완료 · 실물 시험 대기**)
+> **이 저장소의 목적**  
+> 알고리즘을 수식·시뮬레이션으로만 끝내지 않고, **메모리 힙(`0 B`)·예외·무거운 라이브러리 없이** 실제 초소형 보드(`XIAO ESP32-S3`)와 PC(`Python` / `C++20` / `UE5`)·브라우저(`WASM`)에서 **같은 코어 코드로 똑같이 돌아가게 만드는 것**이 목표입니다.
+>
+> * **`NanoIntercept`**: 시뮬레이터, 3D 웹 샌드박스, 펌웨어, 검증 테스트를 모두 담은 전체 프로젝트
+> * **`AeroKit`**: 그 안에서 재사용 가능하게 분리한 Zero-Heap C++20 코어 SDK (`include/aerokit/`, `import aerokit`, 순수 GNC 연산 기준 Python 대비 **`8.61×`** 빠름)
 
 <div align="center">
 
@@ -139,16 +143,20 @@ ESP-IDF v5.5.7 / Xtensa GCC 14.4.0 / `8 MB Flash` / `CONFIG_ESP_MAIN_TASK_STACK_
 ## 저장소 구조
 
 ```text
-TEST_Guidance/
-├─ guidance_pipeline/            # Stage 1: Python 참조 구현 (모듈 1~4 + 6-DoF)
-├─ src/cpp/                      # Stage 2: PC용 C++20 이식 및 벤치마크
-│  └─ core/                      # Stage 3: 힙·예외 없는 MCU 코어 및 UART 프로토콜/파서
+NanoIntercept/
+├─ include/aerokit/              # AeroKit 공개 SDK 헤더 (core, tracking, estimation, guidance, comm)
+├─ guidance_pipeline/            # Stage 1: Python 참조 구현 (모듈 1~4 + 6-DoF 시뮬레이터)
+├─ src/
+│  ├─ cpp/                       # Stage 2: PC용 C++20 이식 및 벤치마크
+│  │  └─ core/                   # Stage 3: 힙·예외 없는 MCU 코어 및 UART 프로토콜/파서
+│  └─ python/                    # nanobind Python 바인딩 (import aerokit)
+├─ python/aerokit/               # Python 패키지 엔트리포인트
 ├─ firmware/
 │  ├─ xiao_esp32s3/              # ESP-IDF 펌웨어, UART1 루프백, MEMORY.md
 │  └─ grove_vision_ai_v2/        # Himax WE2 / SSCMA 송신 브리지 헤더 및 배선 가이드
-├─ web/sky-carrier/              # Three.js + core.wasm 실시간 3D 요격 샌드박스
-├─ docs/media/                   # README 아키텍처·텔레메트리 SVG
-├─ tests/                        # C++ 코어/UART, Python, Node 단위 테스트
+├─ web/sandbox/                  # Three.js + core.wasm 실시간 3D 요격 샌드박스
+├─ docs/                         # INTEGRATION.md 및 README 아키텍처·텔레메트리 SVG
+├─ tests/                        # C++ 코어/UART, Python 바인딩/회귀, Node 단위 테스트
 ├─ doc/                          # 모듈 1~4 심화 기술 명세서 & simulation.md
 └─ runtime/                      # Docker 실행 환경 및 PX4/ROS 2 참고 문서
 ```
@@ -165,6 +173,24 @@ python -m venv .venv
 .\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+### AeroKit C++20 SDK Install & Python Bindings
+
+```bash
+# C++20 SDK install (for external CMake apps / Unreal Engine 5)
+cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release -DAEROKIT_PROFILE=DESKTOP -DAEROKIT_BUILD_TESTS=OFF
+cmake --build build/sdk --config Release
+cmake --install build/sdk --config Release --prefix /path/to/aerokit-install
+```
+
+```powershell
+# Python bindings (from VS Developer Command Prompt on Windows)
+.\.venv\Scripts\python.exe -m pip install --no-build-isolation -e .
+.\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all --backend cpp --no-video
+.\.venv\Scripts\python.exe -m pytest tests/test_python_bindings.py -v
+```
+
+자세한 연동 가이드(C++20 `find_package(AeroKit)`, Unreal Engine 5, Python, ESP-IDF): [docs/INTEGRATION.md](docs/INTEGRATION.md)
 
 ### Stage 3: 임베디드 코어 & UART 단위 테스트 (WSL / Linux)
 
@@ -201,7 +227,7 @@ bash firmware/xiao_esp32s3/build.sh --test
 ### 브라우저 3D 샌드박스 (Three.js + Vite)
 
 ```bash
-cd web/sky-carrier
+cd web/sandbox
 node --test tests/sim.test.js tests/vision.test.js
 npm run dev              # http://127.0.0.1:5173/replay.html
 npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
@@ -211,5 +237,17 @@ npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
 
 ## 관련 저장소 & 문서
 
-- **문서**: [doc/simulation.md](doc/simulation.md) · [web/sky-carrier/README.md](web/sky-carrier/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
+- **연동 가이드**: [docs/INTEGRATION.md](docs/INTEGRATION.md) (C++20 `find_package(AeroKit)`, Unreal Engine 5, Python, ESP-IDF)
+- **문서**: [doc/simulation.md](doc/simulation.md) · [web/sandbox/README.md](web/sandbox/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
 - **브랜치**: 개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다.
+
+<details>
+<summary><b>업데이트 기록 (2026-12-29 · AeroKit v0.2.0)</b></summary>
+
+* `include/aerokit/` 공개 헤더 분리 및 내부 `detail/` 제거 (Zero-Heap Static Pimpl: `alignas(16) std::byte storage_[]`)
+* `DESKTOP` / `EMBEDDED` / `WASM` CMake 프로파일 분리 및 동적 할당 심볼 `0건` 확인 (`float32`, `float64`, `WASM`)
+* `nanobind` Python 바인딩(`import aerokit`) 및 481프레임 벤치마크 일치 확인 (`max_est_err = 8.69e-6`)
+* `run_6dof_visual_sim.py --backend python | cpp` 연동 (순수 GNC 코어 기준 `292.6 µs → 34.0 µs/step`, **`8.61×`**)
+* `cmake --install` 패키지(`AeroKitConfig.cmake`, `AeroKit::*`) 및 [docs/INTEGRATION.md](docs/INTEGRATION.md) 추가
+
+</details>

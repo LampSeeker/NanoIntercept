@@ -1,71 +1,7 @@
 #pragma once
 
-#include <Eigen/Dense>
-#include <cstddef>
-#include <cstdint>
-
-namespace guidance::core {
-
-#ifdef GUIDANCE_REAL_DOUBLE
-using Real = double;
+#if __has_include(<aerokit/core/types.hpp>)
+#include <aerokit/core/types.hpp>
 #else
-using Real = float;
+#include "../../../include/aerokit/core/types.hpp"
 #endif
-
-using Vec2r = Eigen::Matrix<Real, 2, 1>;
-using Vec3r = Eigen::Matrix<Real, 3, 1>;
-using Vec4r = Eigen::Matrix<Real, 4, 1>;
-using Vec8r = Eigen::Matrix<Real, 8, 1>;
-using Vec9r = Eigen::Matrix<Real, 9, 1>;
-
-using Mat2r = Eigen::Matrix<Real, 2, 2>;
-using Mat3r = Eigen::Matrix<Real, 3, 3>;
-using Mat4r = Eigen::Matrix<Real, 4, 4>;
-using Mat5r = Eigen::Matrix<Real, 5, 5>;
-using Mat8r = Eigen::Matrix<Real, 8, 8>;
-using Mat9r = Eigen::Matrix<Real, 9, 9>;
-
-using Mat4x8r = Eigen::Matrix<Real, 4, 8>;
-using Mat8x4r = Eigen::Matrix<Real, 8, 4>;
-using Mat4x9r = Eigen::Matrix<Real, 4, 9>;
-using Mat9x4r = Eigen::Matrix<Real, 9, 4>;
-
-inline constexpr std::size_t kMaxTracks = 16;
-inline constexpr std::size_t kMaxDetections = 16;
-// 8-frame history keeps OCSORTCore static snapshot pool within ~40 KB in float.
-inline constexpr std::size_t kMaxObsHistory = 8;
-
-enum class GuidanceStatus : std::uint8_t {
-    Ok = 0,
-    InvalidMode = 1,
-    PoolFull = 2,
-    InvalidInput = 3
-};
-
-enum class GuidanceMode : std::uint8_t {
-    VectorPNG = 0,
-    TPNG = 1,
-    OglSingerFov = 2,
-    OglSingerFovRL = 3
-};
-
-struct Detection2DCore {
-    Real cx = Real(0);
-    Real cy = Real(0);
-    Real w = Real(0);
-    Real h = Real(0);
-    Real score = Real(1);
-    int class_id = 0;
-};
-
-struct TrackOutputCore {
-    Real cx = Real(0);
-    Real cy = Real(0);
-    Real w = Real(0);
-    Real h = Real(0);
-    int track_id = 0;
-    Real score = Real(1);
-    int class_id = 0;
-};
-
-} // namespace guidance::core
