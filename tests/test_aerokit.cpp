@@ -21,6 +21,10 @@ concept ExposesCovariance = requires(T t) { t.P; };
 
 static_assert(!ExposesTracks<Tracking::OCSORTCore>);
 static_assert(!ExposesCovariance<Estimation::TargetInEKFCore>);
+static_assert(!std::is_copy_constructible_v<Tracking::OCSORTCore>);
+static_assert(!std::is_copy_constructible_v<Estimation::TargetInEKFCore>);
+static_assert(!std::is_move_constructible_v<Tracking::OCSORTCore>);
+static_assert(!std::is_move_constructible_v<Estimation::TargetInEKFCore>);
 static_assert(std::is_same_v<Core::Vec3f, Eigen::Vector3f>);
 static_assert(std::is_same_v<Core::Mat3f, Eigen::Matrix3f>);
 static_assert(std::is_same_v<Core::Vec3d, Eigen::Vector3d>);

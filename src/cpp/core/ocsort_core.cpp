@@ -1,9 +1,12 @@
 #include "eigen_workspace.hpp"
 #include "ocsort_core.hpp"
 
+#include <aerokit/tracking/ocsort.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <new>
 #include <numbers>
 
 namespace guidance::core {
@@ -547,3 +550,46 @@ std::size_t OCSORTCore::update(
 }
 
 } // namespace guidance::core
+
+namespace AeroKit::Tracking {
+
+namespace {
+using Impl = ::guidance::core::OCSORTCore;
+
+static_assert(sizeof(Impl) <= OCSORTCore::kStorageSize, "OCSORTCore static storage too small");
+static_assert(alignof(Impl) <= OCSORTCore::kStorageAlign, "OCSORTCore static storage under-aligned");
+
+inline Impl* as_impl(std::byte* storage) noexcept {
+    return std::launder(reinterpret_cast<Impl*>(storage));
+}
+
+inline const Impl* as_impl(const std::byte* storage) noexcept {
+    return std::launder(reinterpret_cast<const Impl*>(storage));
+}
+} // namespace
+
+OCSORTCore::OCSORTCore(Core::Real iou_threshold, Core::Real lambda_ocm, int max_age, int min_hits) noexcept {
+    ::new (static_cast<void*>(storage_)) Impl(iou_threshold, lambda_ocm, max_age, min_hits);
+}
+
+OCSORTCore::~OCSORTCore() noexcept {
+    as_impl(storage_)->~Impl();
+}
+
+void OCSORTCore::reset() noexcept {
+    as_impl(storage_)->reset();
+}
+
+std::size_t OCSORTCore::update(
+    std::span<const Detection2DCore> detections,
+    std::span<TrackOutputCore> out_tracks,
+    const Core::Mat3r* affine_3x3
+) noexcept {
+    return as_impl(storage_)->update(detections, out_tracks, affine_3x3);
+}
+
+std::size_t OCSORTCore::active_track_count() const noexcept {
+    return as_impl(storage_)->active_track_count();
+}
+
+} // namespace AeroKit::Tracking
