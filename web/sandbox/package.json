@@ -1,0 +1,17 @@
+{
+  "name": "nanointercept-sandbox",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "build": "vite build",
+    "build:portfolio": "vite build --mode portfolio && node -e \"require('node:fs').renameSync('dist-portfolio/replay.html', 'dist-portfolio/index.html')\"",
+    "test": "node --test tests/sim.test.js tests/vision.test.js"
+  },
+  "dependencies": {
+    "three": "^0.184.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0"
+  }
+}

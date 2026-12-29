@@ -154,7 +154,7 @@ NanoIntercept/
 ├─ firmware/
 │  ├─ xiao_esp32s3/              # ESP-IDF 펌웨어, UART1 루프백, MEMORY.md
 │  └─ grove_vision_ai_v2/        # Himax WE2 / SSCMA 송신 브리지 헤더 및 배선 가이드
-├─ web/sky-carrier/              # Three.js + core.wasm 실시간 3D 요격 샌드박스
+├─ web/sandbox/                  # Three.js + core.wasm 실시간 3D 요격 샌드박스
 ├─ docs/                         # INTEGRATION.md 및 README 아키텍처·텔레메트리 SVG
 ├─ tests/                        # C++ 코어/UART, Python 바인딩/회귀, Node 단위 테스트
 ├─ doc/                          # 모듈 1~4 심화 기술 명세서 & simulation.md
@@ -227,7 +227,7 @@ bash firmware/xiao_esp32s3/build.sh --test
 ### 브라우저 3D 샌드박스 (Three.js + Vite)
 
 ```bash
-cd web/sky-carrier
+cd web/sandbox
 node --test tests/sim.test.js tests/vision.test.js
 npm run dev              # http://127.0.0.1:5173/replay.html
 npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
@@ -238,7 +238,7 @@ npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
 ## 관련 저장소 & 문서
 
 - **연동 가이드**: [docs/INTEGRATION.md](docs/INTEGRATION.md) (C++20 `find_package(AeroKit)`, Unreal Engine 5, Python, ESP-IDF)
-- **문서**: [doc/simulation.md](doc/simulation.md) · [web/sky-carrier/README.md](web/sky-carrier/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
+- **문서**: [doc/simulation.md](doc/simulation.md) · [web/sandbox/README.md](web/sandbox/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
 - **브랜치**: 개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다.
 
 <details>

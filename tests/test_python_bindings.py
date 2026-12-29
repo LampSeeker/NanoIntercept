@@ -16,7 +16,7 @@ from guidance_pipeline.module4_guidance_3d import GuidanceController3D
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SENSOR_BENCH_JSON = REPO_ROOT / "web" / "sky-carrier" / "public" / "replay" / "sensor-bench.json"
+SENSOR_BENCH_JSON = REPO_ROOT / "web" / "sandbox" / "public" / "replay" / "sensor-bench.json"
 
 
 class TestAeroKitCommBindings(unittest.TestCase):

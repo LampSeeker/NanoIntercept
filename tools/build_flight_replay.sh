@@ -2,7 +2,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 core="$root/src/cpp/core"
-public="$root/web/sky-carrier/public/replay"
+public="$root/web/sandbox/public/replay"
 work="$(mktemp -d)"
 trap 'rm -f "$work/flight-replay" "$work/sensor-bench.json" "$work/core.js" "$work/core.wasm"; rmdir "$work"' EXIT
 

@@ -10,10 +10,7 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: portfolio ? 'dist-portfolio' : 'dist',
       rollupOptions: {
-        input: portfolio ? replay : {
-          game: fileURLToPath(new URL('./index.html', import.meta.url)),
-          replay,
-        },
+        input: replay,
       },
     },
   };
