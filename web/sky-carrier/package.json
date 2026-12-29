@@ -5,15 +5,13 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "vite build",
-    "build:portfolio": "vite build --mode portfolio && node -e \"require('node:fs').renameSync('dist-portfolio/replay.html', 'dist-portfolio/index.html')\"",
-    "build:pages": "vite build --mode pages && node -e \"require('node:fs').renameSync('dist-pages/flight.html', 'dist-pages/index.html')\""
+    "build:portfolio": "vite build --mode portfolio && node -e \"require('node:fs').renameSync('dist-portfolio/replay.html', 'dist-portfolio/index.html')\""
   },
   "dependencies": {
     "@0x62/jsbsim-wasm": "1.2.4-beta.4",
     "@react-three/fiber": "^9.7.0",
     "@react-three/postprocessing": "^3.2.2",
     "@react-three/rapier": "^2.2.0",
-    "n8ao": "^2.1.2",
     "postprocessing": "^6.38.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
