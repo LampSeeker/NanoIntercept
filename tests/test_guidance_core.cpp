@@ -362,6 +362,25 @@ void print_ogl_cross_validation_cases() {
                 static_cast<double>(pr3.a_cmd.x()), static_cast<double>(pr3.a_cmd.y()), static_cast<double>(pr3.a_cmd.z()));
 }
 
+void test_ogl_singer_fov_rl_finite_and_bounded() {
+    const Real a_max = Real(14.0 * 9.81);
+    GuidanceController3DCore ctrl(Real(4.2), a_max, Real(1.2), Real(6.0), Real(0.25), Real(-6.0));
+    OglSingerFovParams params{};
+    ctrl.set_ogl_params(params);
+
+    const Vec3r p_m(Real(0.0), Real(12.0), Real(0.0));
+    const Vec3r v_m(Real(2.0), Real(4.0), Real(-59.8));
+    const Vec3r a_m(Real(10.0), Real(-8.0), Real(0.0));
+    const Vec3r p_t(Real(4.5), Real(18.0), Real(-28.0));
+    const Vec3r v_t(Real(-14.0), Real(5.0), Real(28.0));
+    const Vec3r a_t(Real(22.0), Real(-12.0), Real(3.0));
+    PursuitResult pr_rl{};
+    assert(ctrl.compute_pursuit_accel(p_m, v_m, p_t, v_t, &a_t,
+        GuidanceMode::OglSingerFovRL, pr_rl, &a_m, nullptr) == GuidanceStatus::Ok);
+    assert(pr_rl.a_cmd.allFinite());
+    assert(pr_rl.a_cmd.norm() <= a_max + Real(1e-3));
+}
+
 } // namespace
 
 int main() {
@@ -378,6 +397,7 @@ int main() {
     test_propagate_target_state_2nd_order_and_clamp();
     test_ogl_singer_fov_terminal_stability_and_singer_decay();
     test_ogl_fov_deadzone_collinear_and_fallbacks();
+    test_ogl_singer_fov_rl_finite_and_bounded();
     print_parity_sample();
     print_ogl_cross_validation_cases();
     std::printf("PASS guidance_core all (%s)\n", std::is_same_v<Real, float> ? "float" : "double");

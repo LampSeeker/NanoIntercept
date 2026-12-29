@@ -1,4 +1,5 @@
 #include "guidance_3d_core.hpp"
+#include "residual_mlp_weights.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -115,7 +116,7 @@ GuidanceStatus GuidanceController3DCore::compute_pursuit_accel(
     const Vec3r omega_los_cmd = r_vec.cross(v_rel) / (eff_dist * eff_dist);
     const Real terminal_taper = std::min(Real(1.0), dist / std::max(min_effective_range_, Real(1e-3)));
 
-    if (mode == GuidanceMode::OglSingerFov) {
+    if (mode == GuidanceMode::OglSingerFov || mode == GuidanceMode::OglSingerFovRL) {
         const Real self_speed = v_self.norm();
         const Vec3r u_m = (self_speed > Real(1e-3)) ? Vec3r(v_self / self_speed) : u_r;
 
@@ -170,7 +171,38 @@ GuidanceStatus GuidanceController3DCore::compute_pursuit_accel(
             a_raw += (Real(0.5) * n_eff * singer_decay) * a_target_perp;
         }
 
-        const Vec3r a_0 = (a_raw - a_raw.dot(u_m) * u_m) * terminal_taper;
+        Vec3r a_0 = (a_raw - a_raw.dot(u_m) * u_m) * terminal_taper;
+
+        if (mode == GuidanceMode::OglSingerFovRL) {
+            const float inv_amax = (a_max_ > Real(1e-6)) ? static_cast<float>(Real(1.0) / a_max_) : 0.0f;
+            float obs[residual_rl::kObsDim] = {};
+            // 0..2: thrust axis alignment residual proxy; 3..5: omega_body (0 in stateless call)
+            if (self_accel != nullptr) {
+                const Vec3r e_att = (a_0 - *self_accel) * static_cast<Real>(inv_amax);
+                obs[0] = std::clamp(static_cast<float>(e_att.x()), -1.5f, 1.5f);
+                obs[1] = std::clamp(static_cast<float>(e_att.y()), -1.5f, 1.5f);
+                obs[2] = std::clamp(static_cast<float>(e_att.z()), -1.5f, 1.5f);
+            }
+            obs[6] = std::clamp(static_cast<float>(dist / Real(35.0)), 0.0f, 8.0f);
+            obs[7] = std::clamp(static_cast<float>(v_closing / Real(100.0)), -1.0f, 2.0f);
+            obs[8] = std::clamp(static_cast<float>(omega_los.x() / Real(4.0)), -3.0f, 3.0f);
+            obs[9] = std::clamp(static_cast<float>(omega_los.y() / Real(4.0)), -3.0f, 3.0f);
+            obs[10] = std::clamp(static_cast<float>(omega_los.z() / Real(4.0)), -3.0f, 3.0f);
+            obs[11] = std::clamp(static_cast<float>(t_go / Real(1.5)), 0.0f, 2.0f);
+            obs[12] = std::clamp(static_cast<float>(a_0.x()) * inv_amax, -1.5f, 1.5f);
+            obs[13] = std::clamp(static_cast<float>(a_0.y()) * inv_amax, -1.5f, 1.5f);
+            obs[14] = std::clamp(static_cast<float>(a_0.z()) * inv_amax, -1.5f, 1.5f);
+
+            float u_rl[residual_rl::kActDim] = {};
+            residual_rl::residual_mlp_forward(obs, u_rl);
+            const Vec3r da(
+                static_cast<Real>(u_rl[0] * residual_rl::kResidualMaxAccelMps2),
+                static_cast<Real>(u_rl[1] * residual_rl::kResidualMaxAccelMps2),
+                static_cast<Real>(u_rl[2] * residual_rl::kResidualMaxAccelMps2)
+            );
+            a_0 += da - da.dot(u_m) * u_m;
+        }
+
         out.a_cmd = apply_fov_barrier(a_0, u_r, u_cam);
         out.omega_los = omega_los;
         out.v_closing = v_closing;

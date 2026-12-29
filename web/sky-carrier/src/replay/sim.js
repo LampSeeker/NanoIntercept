@@ -1,5 +1,6 @@
 import { CatmullRomCurve3, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { halfAngle, noseOffset } from './vision.js';
+import { residualMlpForward, RESIDUAL_MAX_ACCEL_MPS2 } from './residual_mlp_weights.js';
 
 const G = 9.81;
 const SIM_DT = 1 / 120;
@@ -300,12 +301,24 @@ export function stepInterceptor6DoF(body, aCmd, obsVel, dt, opts = {}) {
 
   if (!body.qBody) {
     body.qBody = qDes.clone();
+    body.omegaBody = new Vector3();
   } else {
+    const prevQ = body.qBody.clone();
     const alphaAtt = 1 - Math.exp(-dt / attitudeTau);
     const angle = body.qBody.angleTo(qDes);
     const maxStep = maxRateRad * dt;
     const stepFrac = angle > 1e-6 ? Math.min(alphaAtt, maxStep / angle) : 1;
     body.qBody.slerp(qDes, stepFrac).normalize();
+    const dq = prevQ.clone().invert().multiply(body.qBody);
+    if (dq.w < 0) { dq.x = -dq.x; dq.y = -dq.y; dq.z = -dq.z; dq.w = -dq.w; }
+    const sinHalf = Math.hypot(dq.x, dq.y, dq.z);
+    if (sinHalf > 1e-8) {
+      const rotAng = 2 * Math.atan2(sinHalf, dq.w);
+      const scale = rotAng / (sinHalf * dt);
+      body.omegaBody = new Vector3(dq.x * scale, dq.y * scale, dq.z * scale);
+    } else {
+      body.omegaBody = new Vector3();
+    }
   }
 
   if (!Number.isFinite(body.thrust)) body.thrust = tDes;
@@ -322,7 +335,7 @@ export function stepInterceptor6DoF(body, aCmd, obsVel, dt, opts = {}) {
   const qCam = body.qBody.clone().multiply(qTilt).normalize();
   const uCam = new Vector3(0, 0, -1).applyQuaternion(qCam).normalize();
 
-  return { qBody: body.qBody.clone(), qCam, uCam, aActual };
+  return { qBody: body.qBody.clone(), qCam, uCam, aActual, omegaBody: body.omegaBody.clone(), fDesUnit: yB };
 }
 
 /**
@@ -490,10 +503,20 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   };
   const obsAccActual = new Vector3();
   const obsAccCue = new Vector3();
-  const body6DoF = { qBody: null, thrust: G };
+  const body6DoF = { qBody: null, thrust: G, omegaBody: new Vector3() };
   let curQBody = null;
   let curQCam = null;
   const curUCam = obsVel.clone().normalize();
+  const curFDesUnit = new Vector3(0, 1, 0);
+  const rlObs = new Float32Array(18);
+  const rlOut = new Float32Array(3);
+  const rlPrevU = new Vector3();
+  const rlU = new Vector3();
+  const rlPrevABase = new Vector3();
+  const rlPrevOmegaLos = new Vector3();
+  let rlPrevDist = obsPos.distanceTo(tgtPos);
+  let rlPrevVc = obsSpeed + tgtSpeed;
+  let rlPrevTGo = rlPrevDist / Math.max(rlPrevVc, 1.0);
   let lockStartTime = null;
   let peakCmdG = 0;
   const tgtAcc = new Vector3();
@@ -618,7 +641,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         // Smooth 0.20 s blend from mid-course cue to terminal vision guidance.
         const blend = MathUtils.smoothstep((t - lockStartTime) / 0.20, 0, 1);
 
-        if (guidanceLaw === 'ogl_singer_fov') {
+        if (guidanceLaw === 'ogl_singer_fov' || guidanceLaw === 'ogl_singer_fov_rl') {
           const oglRes = computeOglSingerFovAccel({
             selfPos: obsPos,
             selfVel: obsVel,
@@ -636,7 +659,50 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
           obsAccCmd.copy(oglRes.aCmd);
           obsAccCmd.lerp(obsAccCue, 1 - blend);
           obsAccCmd.addScaledVector(obsAxis, -obsAccCmd.dot(obsAxis));
-          // Apply KKT FOV barrier AFTER handover blend and immediately BEFORE final clip.
+
+          if (guidanceLaw === 'ogl_singer_fov_rl') {
+            if (step % 4 === 0) {
+              const qInv = curQBody ? curQBody.clone().invert() : new Quaternion();
+              const yBodyW = curQBody ? new Vector3(0, 1, 0).applyQuaternion(curQBody) : new Vector3(0, 1, 0);
+              const eAttB = curFDesUnit.clone().sub(yBodyW).applyQuaternion(qInv);
+              const omegaMax = MathUtils.degToRad(500);
+              const omB = body6DoF.omegaBody;
+              const omLosB = rlPrevOmegaLos.clone().applyQuaternion(qInv);
+              const aBaseB = rlPrevABase.clone().applyQuaternion(qInv);
+              const daPrevB = rlPrevU.clone().multiplyScalar(RESIDUAL_MAX_ACCEL_MPS2).applyQuaternion(qInv);
+              rlObs[0] = eAttB.x; rlObs[1] = eAttB.y; rlObs[2] = eAttB.z;
+              rlObs[3] = MathUtils.clamp(omB.x / omegaMax, -2, 2);
+              rlObs[4] = MathUtils.clamp(omB.y / omegaMax, -2, 2);
+              rlObs[5] = MathUtils.clamp(omB.z / omegaMax, -2, 2);
+              rlObs[6] = MathUtils.clamp(rlPrevDist / 35.0, 0, 8);
+              rlObs[7] = MathUtils.clamp(rlPrevVc / 100.0, -1, 2);
+              rlObs[8] = MathUtils.clamp(omLosB.x / 4.0, -3, 3);
+              rlObs[9] = MathUtils.clamp(omLosB.y / 4.0, -3, 3);
+              rlObs[10] = MathUtils.clamp(omLosB.z / 4.0, -3, 3);
+              rlObs[11] = MathUtils.clamp(rlPrevTGo / 1.5, 0, 2);
+              rlObs[12] = MathUtils.clamp(aBaseB.x / maxObsAccel, -1.5, 1.5);
+              rlObs[13] = MathUtils.clamp(aBaseB.y / maxObsAccel, -1.5, 1.5);
+              rlObs[14] = MathUtils.clamp(aBaseB.z / maxObsAccel, -1.5, 1.5);
+              rlObs[15] = MathUtils.clamp(daPrevB.x / maxObsAccel, -1, 1);
+              rlObs[16] = MathUtils.clamp(daPrevB.y / maxObsAccel, -1, 1);
+              rlObs[17] = MathUtils.clamp(daPrevB.z / maxObsAccel, -1, 1);
+              residualMlpForward(rlObs, rlOut);
+              rlU.set(rlOut[0], rlOut[1], rlOut[2]);
+              rlPrevU.copy(rlU);
+            }
+            if (curQBody && rlU.lengthSq() > 0) {
+              const daW = rlU.clone().multiplyScalar(RESIDUAL_MAX_ACCEL_MPS2).applyQuaternion(curQBody);
+              daW.addScaledVector(obsAxis, -daW.dot(obsAxis));
+              obsAccCmd.add(daW);
+            }
+          }
+          rlPrevABase.copy(obsAccCmd);
+          rlPrevOmegaLos.copy(oglRes.omegaLos);
+          rlPrevDist = trueRange;
+          rlPrevVc = oglRes.vClosing;
+          rlPrevTGo = oglRes.tGo;
+
+          // Apply KKT FOV barrier AFTER handover blend and residual add, immediately BEFORE final clip.
           obsAccCmd.copy(applyFovBarrier(obsAccCmd, oglRes.uR, oglRes.uCam, maxObsAccel, oglParams));
         } else {
           if (guidanceLaw === 'pp') {
@@ -659,6 +725,12 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         lockStartTime = null;
         closing = closingCue;
         obsAccCmd.copy(obsAccCue);
+        rlPrevABase.copy(obsAccCue);
+        rlPrevOmegaLos.copy(omegaCue);
+        rlPrevDist = trueRange;
+        rlPrevVc = closingCue;
+        rlPrevTGo = trueRange / Math.max(closingCue, 1.0);
+        if (step % 4 === 0) { rlU.set(0, 0, 0); rlPrevU.set(0, 0, 0); }
       }
       peakCmdG = Math.max(peakCmdG, obsAccCmd.length() / G);
       if (physicsMode === '6dof') {
@@ -672,6 +744,7 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
         curQBody = res6.qBody;
         curQCam = res6.qCam;
         curUCam.copy(res6.uCam);
+        curFDesUnit.copy(res6.fDesUnit);
         obsAccActual.copy(res6.aActual);
       } else {
         // 1st-order airframe/actuator response lag prevents instant step-snaps.
