@@ -13,6 +13,8 @@ output/
 
 # Machine-local settings, credentials and build products
 .vscode/
+.agents/
+.claude/
 .env
 .env.*
 !.env.example
