@@ -508,5 +508,24 @@ class TestAeroKitEndToEndBenchParity(unittest.TestCase):
         self.assertEqual(parser.length_errors(), 0)
 
 
+class TestAeroKitSimulatorBackendIntegration(unittest.TestCase):
+    def test_6dof_simulator_cpp_matches_python_and_rejects_bad_backend(self) -> None:
+        from guidance_pipeline import AutonomousGuidancePipeline
+        from run_6dof_visual_sim import run_6dof_scenario
+
+        with self.assertRaises(ValueError):
+            AutonomousGuidancePipeline(backend="invalid")
+
+        for scenario in ("pursuit_occlusion", "obstacle_avoidance"):
+            py_res = run_6dof_scenario(scenario=scenario, save_video=False, backend="python", seed=42)
+            cpp_res = run_6dof_scenario(scenario=scenario, save_video=False, backend="cpp", seed=42)
+
+            self.assertEqual(cpp_res.backend, "cpp")
+            self.assertTrue(cpp_res.reacquired_after_occlusion)
+            self.assertEqual(cpp_res.occluded_frames, py_res.occluded_frames)
+            self.assertLess(cpp_res.min_target_dist, 1.6)
+            self.assertAlmostEqual(cpp_res.min_obstacle_dist, py_res.min_obstacle_dist, delta=0.1)
+
+
 if __name__ == "__main__":
     unittest.main()
