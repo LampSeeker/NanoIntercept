@@ -87,6 +87,10 @@ struct PipelineRuntime {
         tracker.reset();
         ekf.reset();
         parser.reset();
+        // Sync effective lag tau_eff = tau_att (0.020 s) + tau_thrust (0.030 s) = 0.050 s for agile 6-DoF quad.
+        guidance::core::OglSingerFovParams ogl_params = ctrl.ogl_params();
+        ogl_params.autopilot_tau = 0.050f;
+        ctrl.set_ogl_params(ogl_params);
         locked_track_id = -1;
         prev_timestamp_ms = 0;
         has_prev_ts = false;

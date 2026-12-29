@@ -275,9 +275,9 @@ function createSingerTelegraphField(rng, evadeG) {
  */
 export function stepInterceptor6DoF(body, aCmd, obsVel, dt, opts = {}) {
   const camTiltDeg = MathUtils.clamp(Number.isFinite(opts.camTiltDeg) ? opts.camTiltDeg : 25, 0, 45);
-  const attitudeTau = Math.max(opts.attitudeTau ?? 0.04, 1e-3);
-  const thrustTau = Math.max(opts.thrustTau ?? 0.055, 1e-3);
-  const maxRateRad = MathUtils.degToRad(Math.max(opts.maxRateDegSec ?? 500, 10));
+  const attitudeTau = Math.max(opts.attitudeTau ?? 0.02, 1e-3);
+  const thrustTau = Math.max(opts.thrustTau ?? 0.03, 1e-3);
+  const maxRateRad = MathUtils.degToRad(Math.max(opts.maxRateDegSec ?? 1000, 10));
   const maxAccel = opts.maxAccel ?? 14.0 * G;
 
   const fDes = new Vector3(aCmd.x, aCmd.y + G, aCmd.z);
@@ -492,12 +492,14 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
   let postContactEnd = MAX_DURATION;
 
   const maxObsAccel = 14.0 * G;
-  const autopilotTau = 0.055; // 1st-order airframe/actuator lag [s]
-  const attitudeTau6DoF = 0.04; // 6-DoF attitude slerp lag [s]
+  const autopilotTau = 0.055; // 3-DoF 1st-order airframe/actuator lag [s]
+  const attitudeTau6DoF = 0.02; // 6-DoF agile interceptor attitude lag [s]
+  const thrustTau6DoF = 0.03;   // 6-DoF agile interceptor thrust lag [s]
+  const maxRate6DoFDegSec = 1000;
   const oglParams = {
     ...DEFAULT_OGL_PARAMS,
-    // Combine thrust lag (55 ms) + attitude lag (40 ms) in 6-DoF mode.
-    autopilotTau: physicsMode === '6dof' ? (autopilotTau + attitudeTau6DoF) : autopilotTau,
+    // Combine thrust lag (30 ms) + attitude lag (20 ms) in 6-DoF agile quad mode.
+    autopilotTau: physicsMode === '6dof' ? (thrustTau6DoF + attitudeTau6DoF) : autopilotTau,
     singerTauM,
     fovHalfAngleRad: MathUtils.degToRad(fovHalfDeg),
   };
@@ -736,9 +738,9 @@ export function generateEngagement(seed = Date.now(), timing = { fps: 30, latenc
       if (physicsMode === '6dof') {
         const res6 = stepInterceptor6DoF(body6DoF, obsAccCmd, obsVel, SIM_DT, {
           camTiltDeg,
-          attitudeTau: 0.04,
-          thrustTau: autopilotTau,
-          maxRateDegSec: 500,
+          attitudeTau: attitudeTau6DoF,
+          thrustTau: thrustTau6DoF,
+          maxRateDegSec: maxRate6DoFDegSec,
           maxAccel: maxObsAccel,
         });
         curQBody = res6.qBody;
