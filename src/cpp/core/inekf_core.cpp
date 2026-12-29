@@ -1,3 +1,4 @@
+#include "eigen_workspace.hpp"
 #include "inekf_core.hpp"
 
 #include <algorithm>

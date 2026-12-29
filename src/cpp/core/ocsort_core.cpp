@@ -1,3 +1,4 @@
+#include "eigen_workspace.hpp"
 #include "ocsort_core.hpp"
 
 #include <algorithm>

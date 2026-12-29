@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.20)
+project(AeroKit LANGUAGES CXX)
+
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    set(aerokit_top_level ON)
+endif()
+option(AEROKIT_BUILD_TESTS "Build AeroKit verification executables" ${aerokit_top_level})
+add_subdirectory(src/cpp/core)
+
+if(AEROKIT_BUILD_TESTS)
+    enable_testing()
+    add_executable(test_aerokit tests/test_aerokit.cpp)
+    target_link_libraries(test_aerokit PRIVATE AeroKit::Core AeroKit::Tracking
+        AeroKit::Estimation AeroKit::Guidance AeroKit::Comm)
+    add_test(NAME test_aerokit COMMAND test_aerokit)
+
+    foreach(test IN ITEMS test_guidance_core test_vision_tx_bridge test_vision_uart_parser)
+        add_executable(${test} tests/${test}.cpp)
+        target_include_directories(${test} PRIVATE src/cpp/core)
+        if(test STREQUAL "test_guidance_core")
+            target_link_libraries(${test} PRIVATE AeroKit::Tracking AeroKit::Estimation AeroKit::Guidance)
+        else()
+            target_link_libraries(${test} PRIVATE AeroKit::Comm)
+        endif()
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
+    target_include_directories(test_vision_tx_bridge PRIVATE firmware/grove_vision_ai_v2)
+endif()

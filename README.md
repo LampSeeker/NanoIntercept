@@ -6,6 +6,8 @@
 
 </div>
 
+* **December 29, 2026** - Completed **AeroKit Phase 1 SDK modularization**: extracted standalone public headers (`include/aerokit/`), added modular CMake build profiles (`DESKTOP`, `EMBEDDED`, `WASM`), and eliminated residual Eigen internal GEMM allocations (`0` dynamic allocation symbols across `float32`, `float64`, and `WASM` builds).
+
 > **프로젝트 한눈에 보기**
 > 1. **Python (`guidance_pipeline/`)** — 탐지(`YOLO26`), 추적(`OC-SORT + GMC`), 상태 추정(`SE₂(3) InEKF / KalmanNet`), 3D 유도(`Vector PNG / TPNG / APN + ZEM`) 수식을 직접 구현하고 6-DoF 합성 카메라 환경에서 검증
 > 2. **C++20 (`src/cpp/`)** — 동일 파이프라인을 PC용 C++20(OpenCV·Eigen)으로 이식해 Python 결과와 비교 검증 (`run_6dof_sim.cpp`, `benchmark_pipeline.cpp`)

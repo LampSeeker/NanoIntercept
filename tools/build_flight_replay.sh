@@ -7,7 +7,7 @@ work="$(mktemp -d)"
 trap 'rm -f "$work/flight-replay" "$work/sensor-bench.json" "$work/core.js" "$work/core.wasm"; rmdir "$work"' EXIT
 
 flags=(-std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti -ffp-contract=off
-       -I "${EIGEN_INCLUDE_DIR:-/usr/include/eigen3}" -I "$core")
+       -I "${EIGEN_INCLUDE_DIR:-/usr/include/eigen3}" -I "$core" -I "$root/include")
 sources=("$root/tools/flight_replay.cpp" "$core"/{ocsort_core,inekf_core,guidance_3d_core,vision_uart_parser}.cpp)
 
 if [[ ${1:-} == --wasm ]]; then
