@@ -2,22 +2,14 @@
 
 # NanoIntercept
 
-**작은 드론에 올릴 수 있는 비전 유도·추정·추적(GNC) 파이프라인**
+**초소형 드론용 비전 유도·추정·추적(GNC) 파이프라인**
 
-카메라로 움직이는 표적을 **탐지 → 추적 → 3D 위치 추정 → 요격 가속도 계산**까지 수행하는 과정을  
-`Python 시뮬레이터` → `C++20 SDK(Zero-Heap)` → `웹 3D 데모(WASM)` / `ESP32-S3 펌웨어`로 구현·검증한 프로젝트입니다.
+카메라 기반 표적 탐지 → 추적 → 3D 상태 추정 → 요격 유도 파이프라인을 `Python` → `C++20 SDK(Zero-Heap)` → `웹 3D 데모(WASM)` / `ESP32-S3` 펌웨어로 구현·검증한 프로젝트입니다.
 
-</div>
+* **NanoIntercept**: 시뮬레이터, 3D 웹 샌드박스, 펌웨어, 테스트를 포함한 전체 저장소
+* **AeroKit**: 재사용 가능하게 분리한 Zero-Heap C++20 코어 SDK (`include/aerokit/`, `import aerokit`, 순수 GNC 연산 기준 Python 대비 `8.61×`)
 
-> **이 저장소의 목적**  
-> 알고리즘을 수식·시뮬레이션으로만 끝내지 않고, **메모리 힙(`0 B`)·예외·무거운 라이브러리 없이** 실제 초소형 보드(`XIAO ESP32-S3`)와 PC(`Python` / `C++20` / `UE5`)·브라우저(`WASM`)에서 **같은 코어 코드로 똑같이 돌아가게 만드는 것**이 목표입니다.
->
-> * **`NanoIntercept`**: 시뮬레이터, 3D 웹 샌드박스, 펌웨어, 검증 테스트를 모두 담은 전체 프로젝트
-> * **`AeroKit`**: 그 안에서 재사용 가능하게 분리한 Zero-Heap C++20 코어 SDK (`include/aerokit/`, `import aerokit`, 순수 GNC 연산 기준 Python 대비 **`8.61×`** 빠름)
-
-<div align="center">
-
-[▶ 인터랙티브 3D 샌드박스 직접 열기](https://lampseeker-github-io.pages.dev/demos/guidance/) · [폐루프 시뮬레이션 결과](#폐루프-시뮬레이션-결과) · [3단계 구현 비교](#3단계-구현-비교) · [검증 현황](#검증-현황) · [ESP32-S3 실측](#esp32-s3-실측-벤치마크-qemu) · [빌드·테스트](#빌드-및-테스트)
+[3D 샌드박스 열기](https://lampseeker-github-io.pages.dev/demos/guidance/) · [핵심 결과](#핵심-결과) · [빠른 시작](#빠른-시작) · [검증 현황](#검증-현황) · [상세 설계·실측](#상세-설계-및-실측-기록)
 
 <br/>
 
@@ -25,7 +17,7 @@
   <img src="docs/media/live-sandbox.jpg" alt="Interactive 3D Drone Interception Sandbox — click to launch live demo" width="960" />
 </a>
 
-<sub><b>▲ 클릭하면 브라우저에서 직접 조작할 수 있는 실시간 3D 요격 샌드박스(<a href="https://lampseeker-github-io.pages.dev/demos/guidance/">lampseeker-github-io.pages.dev/demos/guidance/</a>)가 열립니다.</b><br/>GitHub README는 보안상 JavaScript·iframe 실행을 차단하므로, 인터랙티브 제어(<code>Pure Pursuit / PNG / APN</code>, <code>FOV 60°–160°</code>, <code>Latency 0–120 ms</code>, <code>Evasion G</code>)는 위 링크의 <code>Three.js + core.wasm</code> 정적 웹앱에서 제공합니다.</sub>
+<sub>클릭하면 브라우저에서 직접 조작할 수 있는 3D 요격 샌드박스(<code>Three.js + core.wasm</code>)가 열립니다.</sub>
 
 <br/><br/>
 
@@ -35,15 +27,104 @@
 
 ---
 
-## 3단계 구현 비교
+## 3단계 구조
 
-| 단계 | 디렉터리 | 목적 | 의존성 / 제약 | 검증 상태 |
-| :--- | :--- | :--- | :--- | :---: |
-| **1. Python (알고리즘 구현)** | `guidance_pipeline/` | 수식·필터·유도 법칙 이해 및 6-DoF 폐루프 검증 | NumPy, OpenCV | **Verified (Sim)** |
-| **2. C++20 (성능·구조 이식)** | `src/cpp/` | 동일 모듈 1–4를 C++20으로 포팅해 Python 대비 동작 확인 | Eigen3, OpenCV, ONNX (선택) | **Verified (Host)** |
-| **3. MCU 코어 (하드웨어 적합화)** | `src/cpp/core/` + `firmware/` | 실제 프로세서(XIAO ESP32-S3 + Grove Vision AI V2) 제약 반영 | **힙 `0 B` · 예외 `0` · OpenCV 제외**, `float` 기본 | **Verified (QEMU)** / 실물 대기 |
+| 단계 | 디렉터리 | 목적 | 제약 / 의존성 |
+| :--- | :--- | :--- | :--- |
+| **1. Python** | `guidance_pipeline/` | 수식·필터·유도 법칙 참조 구현 및 6-DoF 검증 | NumPy, OpenCV |
+| **2. C++20** | `src/cpp/` | 동일 모듈 1–4 이식 및 성능·정합성 대조 | Eigen3, OpenCV, ONNX (선택) |
+| **3. MCU 코어** | `src/cpp/core/` + `firmware/` | XIAO ESP32-S3 + Grove Vision AI V2 적합화 | 힙 `0 B`, 예외 `0`, OpenCV 제외 (`float` 기본) |
 
-### 모듈별 매핑 (Python → C++20 → MCU Core)
+## 핵심 결과
+
+| 항목 | 결과 | 비고 |
+| :--- | :--- | :--- |
+| 동적 메모리 할당 (Heap) | **0 B** | `-fno-exceptions -fno-rtti`, 정적 풀 |
+| GNC 코어 연산 속도 | **8.61×** | `292.6 µs → 34.0 µs/step` (Python vs AeroKit C++20) |
+| Stage 1 폐루프 최소 거리 | **1.53 m / 1.59 m** | `pursuit_occlusion` / `obstacle_avoidance` |
+| 샌드박스 유도 명중률 (`sim.js`) | **14 / 15** | `APN` 평균 최근접 `1.87 m` (`seed = 101..115`) |
+| ESP32-S3 정합성 (QEMU) | **차이 0.0** | 호스트 C++ ↔ QEMU (`float` vs `double`: `2e-6 m/s²`) |
+
+## 빠른 시작
+
+### Stage 1: Python 6-DoF 시뮬레이션
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install numpy opencv-python
+.\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+### AeroKit C++20 SDK & Python 바인딩
+
+```bash
+cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release -DAEROKIT_PROFILE=DESKTOP -DAEROKIT_BUILD_TESTS=OFF
+cmake --build build/sdk --config Release
+cmake --install build/sdk --config Release --prefix /path/to/aerokit-install
+```
+
+```powershell
+# Windows: VS Developer Command Prompt에서 실행
+.\.venv\Scripts\python.exe -m pip install --no-build-isolation -e .
+.\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all --backend cpp --no-video
+.\.venv\Scripts\python.exe -m pytest tests/test_python_bindings.py -v
+```
+
+### 펌웨어(QEMU) & 웹 3D 샌드박스
+
+```powershell
+.\Build-XIAO.cmd                    # 또는 WSL: bash firmware/xiao_esp32s3/build.sh --test
+```
+
+```bash
+cd web/sandbox
+node --test tests/sim.test.js tests/vision.test.js
+npm run dev                         # http://127.0.0.1:5173/replay.html
+npm run build:portfolio             # dist-portfolio/
+```
+
+## 검증 현황
+
+| 계층 | 내용 | 상태 | 근거 |
+| :--- | :--- | :---: | :--- |
+| **Stage 1 · Python** | 모듈 1~4 + `Quadrotor6DoF` 6-DoF 시뮬레이션 | Verified (Sim) | 최소 거리 `1.53 m` / `1.59 m`, `unittest` |
+| **Stage 2 · C++20** | PC/WSL C++20 이식 및 Python 대조 | Verified (Host) | `benchmark_pipeline.cpp`, 481프레임 `max_est_err = 8.69e-6` |
+| **Stage 3 · MCU 코어** | `OCSORTCore` · `TargetInEKFCore` · `GuidanceController3DCore` | Verified (Host) | `-fno-exceptions -fno-rtti`, `float`/`double` 오차 `2e-6 m/s²` |
+| **UART 프로토콜** | `VisionTxBridge` ↔ `VisionUartParser` (`0xAA 0x55`, CRC16-CCITT) | Verified (Host) | 정상/분할/노이즈/CRC 오류 테스트 통과 |
+| **XIAO ESP32-S3 펌웨어** | ESP-IDF v5.5.7 빌드 + UART1 루프백 | Verified (QEMU) | `elapsed_us = 3,082 µs`, 스택 여유 `5,340 B`, 차이 `0.0` |
+| **브라우저 샌드박스** | Three.js + `core.wasm` (`PP / PNG / APN`) | Sim (Live) | `node --test` 7/7 통과, [라이브 데모](https://lampseeker-github-io.pages.dev/demos/guidance/) |
+| **실물 보드 시험** | 240 MHz XIAO 실측 주기(Hz), Grove Vision AI V2 실물 UART | Pending HW | 배선 가이드·송신 브리지 헤더 준비 완료 |
+
+## 저장소 구조
+
+```text
+NanoIntercept/
+├─ include/aerokit/              # AeroKit 공개 SDK 헤더 (core, tracking, estimation, guidance, comm)
+├─ guidance_pipeline/            # Stage 1: Python 참조 구현 (모듈 1~4 + 6-DoF 시뮬레이터)
+├─ src/
+│  ├─ cpp/                       # Stage 2: PC용 C++20 이식 및 벤치마크
+│  │  └─ core/                   # Stage 3: Zero-Heap MCU 코어 및 UART 프로토콜/파서
+│  └─ python/                    # nanobind Python 바인딩 (import aerokit)
+├─ python/aerokit/               # Python 패키지 엔트리포인트
+├─ firmware/
+│  ├─ xiao_esp32s3/              # ESP-IDF 펌웨어, UART1 루프백, MEMORY.md
+│  └─ grove_vision_ai_v2/        # Himax WE2 / SSCMA 송신 브리지 헤더 및 배선 가이드
+├─ web/sandbox/                  # Three.js + core.wasm 실시간 3D 요격 샌드박스
+├─ docs/                         # INTEGRATION.md 및 README 이미지/SVG
+├─ tests/                        # C++ 코어/UART, Python 바인딩/회귀, Node 단위 테스트
+├─ doc/                          # 모듈 1~4 심화 기술 명세서 & simulation.md
+└─ runtime/                      # Docker 실행 환경 및 PX4/ROS 2 참고 문서
+```
+
+---
+
+## 상세 설계 및 실측 기록
+
+<details>
+<summary><b>모듈별 매핑 (Python → C++20 → MCU Core)</b></summary>
+
+<br/>
 
 | 모듈 | Stage 1 · Python | Stage 2 · C++20 | Stage 3 · MCU Core (Zero Heap) | 핵심 수식 · 조정 내용 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -56,11 +137,14 @@
 수식 유도 과정은 `doc/` 기술 명세서 4편에 정리되어 있습니다:
 [simulation.md](doc/simulation.md) · `모듈1_YOLO26_및_모듈2_OCSORT_심화기술명세_v2.md` · `모듈3_3D공간변환_InEKF_KalmanNet_심화기술명세.md` · `모듈4_3D비례항법유도_PNG_APN_심화기술명세.md`
 
----
+</details>
 
-## 폐루프 시뮬레이션 결과
+<details>
+<summary><b>폐루프 시뮬레이션 · 브라우저 샌드박스 비교 상세</b></summary>
 
-Stage 1 파이프라인(`run_6dof_visual_sim.py`, `dt = 20 ms`, `latency = 35 ms`, `N = 4.5`, `seed = 42`)을 **실제 실행해 추출한** 6-DoF 추적·차폐·장애물 회피 텔레메트리입니다.
+<br/>
+
+Stage 1 파이프라인(`run_6dof_visual_sim.py`, `dt = 20 ms`, `latency = 35 ms`, `N = 4.5`, `seed = 42`)을 실제 실행해 추출한 6-DoF 추적·차폐·장애물 회피 텔레메트리입니다.
 
 <div align="center">
   <img src="docs/media/guidance-telemetry.svg" alt="Real 6-DoF closed-loop guidance and SE2(3) InEKF telemetry across occlusion recovery and ZEM obstacle avoidance scenarios" width="960" />
@@ -68,34 +152,34 @@ Stage 1 파이프라인(`run_6dof_visual_sim.py`, `dt = 20 ms`, `latency = 35 ms
 
 | 시나리오 | 스텝 | 최소 표적 거리 | 장애물 최소 여유 | 차폐 / 재포착 |
 | :--- | ---: | ---: | ---: | :--- |
-| **`pursuit_occlusion`** (`Masked GMC` + `ORU` + `InEKF` coasting) | 155 (`3.10 s`) | **`1.53 m`** | — | **20프레임 차폐 → `t = 1.14 s`에 `ID:1` 재포착** |
+| **`pursuit_occlusion`** (`Masked GMC` + `ORU` + `InEKF` coasting) | 155 (`3.10 s`) | **`1.53 m`** | — | 20프레임 차폐 → `t = 1.14 s`에 `ID:1` 재포착 |
 | **`obstacle_avoidance`** (`Vector PNG` + `ZEM`, `R_safe = 6.0 m`) | 165 (`3.30 s`) | **`1.59 m`** | **`2.83 m`** | 기둥(`r = 1.2 m`) 우회 후 표적 수렴 |
 
-> Panel C에서 차폐 구간(`0.74–1.12 s`, 노란 음영) 동안 관측 없이 `InEKF`가 예측만으로 코스팅하며 오차가 `2.03 m`까지 상승했다가, `1.14 s` 재포착 이후(`t ≥ 1.5 s`) 평균 **`0.22 m`**(`0.11–0.26 m`)로 수렴합니다.
+> Panel C에서 차폐 구간(`0.74–1.12 s`, 노란 음영) 동안 `InEKF`가 예측만으로 코스팅하며 오차가 `2.03 m`까지 상승했다가, `1.14 s` 재포착 이후(`t ≥ 1.5 s`) 평균 **`0.22 m`**(`0.11–0.26 m`)로 수렴합니다.
 
 ### 브라우저 샌드박스 유도 법칙 비교 (`sim.js` 실측)
 
-3계층 비주기 회피 표적(`Centripetal Catmull-Rom Spline` + 3-옥타브 `Perlin FBM` + `Singer / Random Telegraph`, 발진 원점 `(0, 12, 0)` 수렴)을 대상으로 **`30 Hz / 33 ms` 지연 비전 + `τ = 55 ms` 1차 오토파일럿 지연 + `14 G` 제한** 조건(`seed = 101..115`, 명중 반경 `2.00 m`)에서 실측한 결과입니다.
+3계층 비주기 회피 표적(`Centripetal Catmull-Rom Spline` + 3-옥타브 `Perlin FBM` + `Singer / Random Telegraph`, 발진 원점 `(0, 12, 0)` 수렴)을 대상으로 `30 Hz / 33 ms` 지연 비전 + `τ = 55 ms` 1차 오토파일럿 지연 + `14 G` 제한 조건(`seed = 101..115`, 명중 반경 `2.00 m`)에서 실측한 결과입니다.
 
 | 유도 법칙 | 명중률 | 평균 최근접 거리 | 최대 하중 |
 | :--- | :---: | :---: | :---: |
-| **`PP` (순수추격)** | `3 / 15` | `3.33 m` | `13.8 G` |
-| **`PNG` (비례항법)** | `14 / 15` | `1.95 m` | `14.7 G` |
+| `PP` (순수추격) | `3 / 15` | `3.33 m` | `13.8 G` |
+| `PNG` (비례항법) | `14 / 15` | `1.95 m` | `14.7 G` |
 | **`APN` (보강 비례항법)** | **`14 / 15`** | **`1.87 m`** | `14.6 G` |
 
-> 유일한 빗나감(`seed = 115`)은 `rng = 5.1 m` 초근접 구간에서 표적이 `160°` 화각을 벗어난 `OUT_OF_FOV`로, 최근접 거리는 **`2.10 m`**(명중 반경에서 `10 cm` 차이)였습니다.  
-> 브라우저에서 직접 `순수추격 / PNG / APN`, `FOV`, `Latency`, `Evasion G`를 바꿔 실험하려면 [Three.js + `core.wasm` 샌드박스](https://lampseeker-github-io.pages.dev/demos/guidance/)를 열어보세요.
+> 유일한 빗나감(`seed = 115`)은 `rng = 5.1 m` 초근접 구간에서 표적이 `160°` 화각을 벗어난 `OUT_OF_FOV`로, 최근접 거리는 `2.10 m`(명중 반경에서 `10 cm` 차이)였습니다.
 
----
+</details>
 
-## Stage 3: 프로세서 제약에 맞춘 핵심 조정
+<details>
+<summary><b>Stage 3 제약 조정 & 하드웨어 배선</b></summary>
+
+<br/>
 
 1. **힙 할당 0 · 예외 0 (`-fno-exceptions -fno-rtti`)**: `std::vector`, `std::map`, `<stdexcept>`, `<random>`, OpenCV, ONNX Runtime을 모두 제거하고 `16 tracks × 16 detections × 8 obs ring` 정적 풀로 재설계했습니다. 소형 고정 행렬(`3×3`, `8×8`, `9×9`)만 Eigen 고정 크기 타입으로 유지했습니다.
 2. **GMC / KalmanNet 분리**: 카메라 영상은 비전 보드에만 있으므로 XIAO 코어에서는 GMC를 제외하고 선택적 `affine_3x3`(미입력 시 항등행렬)만 받도록 분리했습니다. 학습 가중치가 없는 `KalmanNet`도 제외하고 순수 `TargetInEKFCore`만 올립니다.
 3. **`float` 기본 + `double` 패리티 검증**: `-DGUIDANCE_REAL_DOUBLE` 플래그 하나로 동일 소스를 `double`로 컴파일해 비교하며, 30프레임 기준 오차 `2e-6 m/s²`를 확인했습니다.
 4. **이중 보드 바이너리 UART (`921600 bps`, 8N1)**: `std::memcpy` 정렬 안전 언패킹과 `0xAA 0xAA 0x55` 재동기화, CRC16-CCITT 체크섬으로 바이트 분할·노이즈 환경에서도 프레임을 복구합니다.
-
-### 하드웨어 배선
 
 | Grove Vision AI V2 | XIAO ESP32-S3 | 비고 |
 | :--- | :--- | :--- |
@@ -105,94 +189,34 @@ Stage 1 파이프라인(`run_6dof_visual_sim.py`, `dt = 20 ms`, `latency = 35 ms
 
 SSCMA / Himax WE2 콜백 연동 예시: [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md)
 
----
+</details>
 
-## ESP32-S3 실측 벤치마크 (QEMU)
+<details>
+<summary><b>ESP32-S3 실측 벤치마크 상세 (QEMU)</b></summary>
+
+<br/>
 
 ESP-IDF v5.5.7 / Xtensa GCC 14.4.0 / `8 MB Flash` / `CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288` 기준입니다. 기준선 기록은 [firmware/xiao_esp32s3/MEMORY.md](firmware/xiao_esp32s3/MEMORY.md)에 있습니다.
 
 | 항목 | 기본 앱 (기준선) | 코어 + UART1 통합 후 | 비고 |
 | :--- | ---: | ---: | :--- |
-| 링크 맵 이미지 크기 | 162,409 B | **275,821 B** | 1 MB 앱 파티션 **~74% 여유** (`size.txt`) |
-| 공유 D/IRAM 사용 | 54,307 B | **107,955 B** | **233,805 B 남음 (31.6% 사용)** |
+| 링크 맵 이미지 크기 | 162,409 B | **275,821 B** | 1 MB 앱 파티션 ~74% 여유 (`size.txt`) |
+| 공유 D/IRAM 사용 | 54,307 B | **107,955 B** | 233,805 B 남음 (31.6% 사용) |
 | `.bss` | 2,160 B | **50,544 B** | 정적 풀 반영 (힙 할당 0) |
 | 내부 8-bit 힙 여유 (QEMU) | 391,560 B | **328,532 B** | 최소 여유 `328,516 B` · 최대 블록 `262,144 B` |
 | 메인 태스크 스택 최소 여유 | 2,444 B | **5,340 B** | 코어 실행 전 `11,148 B` → 후 `5,340 B` |
 | 1프레임 루프백 시간 (`elapsed_us`) | — | **3,082 µs** | QEMU 단일 트랙 (`parsed=1, crc_err=0, len_err=0`) |
-| 객체 크기 (`float`, 32-bit Xtensa) | — | `OCSORTCore` **46,232 B** · `InEKF` **816 B** · `Ctrl` **36 B** · `Parser` **384 B** | `qemu.log` 실측 |
-| `float` vs `double` 오차 (30프레임) | — | **`2e-6 m/s²`** | WSL–QEMU 차이 `0.0` |
+| 객체 크기 (`float`, 32-bit Xtensa) | — | `OCSORTCore` 46,232 B · `InEKF` 816 B · `Ctrl` 36 B · `Parser` 384 B | `qemu.log` 실측 |
+| `float` vs `double` 오차 (30프레임) | — | `2e-6 m/s²` | WSL–QEMU 차이 `0.0` |
 
 > 위 수치는 QEMU 가상 머신 기준이며, 실물 XIAO ESP32-S3(240 MHz) 주기(Hz)와 Grove Vision AI V2 실물 UART 통신 시험은 별도 검증 대상입니다.
 
----
+</details>
 
-## 검증 현황
+<details>
+<summary><b>Stage 3 수동 단위 테스트 명령어 (WSL / Linux)</b></summary>
 
-| 계층 | 내용 | 상태 | 근거 |
-| :--- | :--- | :---: | :--- |
-| **Stage 1 · Python** | 모듈 1~4 + `Quadrotor6DoF` 6-DoF 시뮬레이션 | **Verified (Sim)** | 위 텔레메트리 실측 (`1.53 m` / `1.59 m`), `unittest` |
-| **Stage 2 · C++20** | PC/WSL C++20 포팅 및 Python 대조 (`benchmark_pipeline.cpp`) | **Verified (Host)** | `src/cpp/` 빌드·테스트 |
-| **Stage 3 · MCU 코어** | `OCSORTCore` · `TargetInEKFCore` · `GuidanceController3DCore` | **Verified (Host)** | `-fno-exceptions -fno-rtti`, `float`/`double` 오차 `2e-6 m/s²` |
-| **UART 프로토콜** | `VisionTxBridge` ↔ `VisionUartParser` (`0xAA 0x55`, CRC16-CCITT) | **Verified (Host)** | 정상/분할/노이즈/CRC 오류 테스트 통과 |
-| **XIAO ESP32-S3 펌웨어** | ESP-IDF v5.5.7 빌드 + UART1 루프백 + 파이프라인 실행 | **Verified (QEMU)** | `elapsed_us=3,082 µs`, 스택 여유 `5,340 B`, WSL–QEMU 차이 `0.0` |
-| **브라우저 샌드박스** | Three.js + `core.wasm`, `Pure Pursuit / PNG / APN` | **Sim (Live)** | `node --test` 7/7 통과, [라이브 데모](https://lampseeker-github-io.pages.dev/demos/guidance/) |
-| **실물 보드 시험** | 240 MHz XIAO 실측 주기(Hz), Grove Vision AI V2 실물 UART 송수신 | **Pending HW** | 배선 가이드·송신 브리지 헤더 준비 완료 |
-
----
-
-## 저장소 구조
-
-```text
-NanoIntercept/
-├─ include/aerokit/              # AeroKit 공개 SDK 헤더 (core, tracking, estimation, guidance, comm)
-├─ guidance_pipeline/            # Stage 1: Python 참조 구현 (모듈 1~4 + 6-DoF 시뮬레이터)
-├─ src/
-│  ├─ cpp/                       # Stage 2: PC용 C++20 이식 및 벤치마크
-│  │  └─ core/                   # Stage 3: 힙·예외 없는 MCU 코어 및 UART 프로토콜/파서
-│  └─ python/                    # nanobind Python 바인딩 (import aerokit)
-├─ python/aerokit/               # Python 패키지 엔트리포인트
-├─ firmware/
-│  ├─ xiao_esp32s3/              # ESP-IDF 펌웨어, UART1 루프백, MEMORY.md
-│  └─ grove_vision_ai_v2/        # Himax WE2 / SSCMA 송신 브리지 헤더 및 배선 가이드
-├─ web/sandbox/                  # Three.js + core.wasm 실시간 3D 요격 샌드박스
-├─ docs/                         # INTEGRATION.md 및 README 아키텍처·텔레메트리 SVG
-├─ tests/                        # C++ 코어/UART, Python 바인딩/회귀, Node 단위 테스트
-├─ doc/                          # 모듈 1~4 심화 기술 명세서 & simulation.md
-└─ runtime/                      # Docker 실행 환경 및 PX4/ROS 2 참고 문서
-```
-
----
-
-## 빌드 및 테스트
-
-### Stage 1: Python 6-DoF 시뮬레이션 & 테스트
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install numpy opencv-python
-.\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-### AeroKit C++20 SDK Install & Python Bindings
-
-```bash
-# C++20 SDK install (for external CMake apps / Unreal Engine 5)
-cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release -DAEROKIT_PROFILE=DESKTOP -DAEROKIT_BUILD_TESTS=OFF
-cmake --build build/sdk --config Release
-cmake --install build/sdk --config Release --prefix /path/to/aerokit-install
-```
-
-```powershell
-# Python bindings (from VS Developer Command Prompt on Windows)
-.\.venv\Scripts\python.exe -m pip install --no-build-isolation -e .
-.\.venv\Scripts\python.exe run_6dof_visual_sim.py --scenario all --backend cpp --no-video
-.\.venv\Scripts\python.exe -m pytest tests/test_python_bindings.py -v
-```
-
-자세한 연동 가이드(C++20 `find_package(AeroKit)`, Unreal Engine 5, Python, ESP-IDF): [docs/INTEGRATION.md](docs/INTEGRATION.md)
-
-### Stage 3: 임베디드 코어 & UART 단위 테스트 (WSL / Linux)
+<br/>
 
 ```bash
 g++ -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti -ffp-contract=off \
@@ -212,37 +236,12 @@ g++ -std=c++20 -O2 -Wall -Wextra -fno-exceptions -fno-rtti -ffp-contract=off \
   -o /tmp/test_vision_uart_parser && /tmp/test_vision_uart_parser
 ```
 
-### XIAO ESP32-S3 펌웨어 빌드 & QEMU 스모크 테스트
-
-```powershell
-.\Build-XIAO.cmd
-```
-
-또는 WSL에서:
-
-```bash
-bash firmware/xiao_esp32s3/build.sh --test
-```
-
-### 브라우저 3D 샌드박스 (Three.js + Vite)
-
-```bash
-cd web/sandbox
-node --test tests/sim.test.js tests/vision.test.js
-npm run dev              # http://127.0.0.1:5173/replay.html
-npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
-```
-
----
-
-## 관련 저장소 & 문서
-
-- **연동 가이드**: [docs/INTEGRATION.md](docs/INTEGRATION.md) (C++20 `find_package(AeroKit)`, Unreal Engine 5, Python, ESP-IDF)
-- **문서**: [doc/simulation.md](doc/simulation.md) · [web/sandbox/README.md](web/sandbox/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
-- **브랜치**: 개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다.
+</details>
 
 <details>
 <summary><b>업데이트 기록 (2026-12-29 · AeroKit v0.2.0)</b></summary>
+
+<br/>
 
 * `include/aerokit/` 공개 헤더 분리 및 내부 `detail/` 제거 (Zero-Heap Static Pimpl: `alignas(16) std::byte storage_[]`)
 * `DESKTOP` / `EMBEDDED` / `WASM` CMake 프로파일 분리 및 동적 할당 심볼 `0건` 확인 (`float32`, `float64`, `WASM`)
@@ -251,3 +250,11 @@ npm run build:portfolio  # GitHub Pages 정적 번들 (dist-portfolio/)
 * `cmake --install` 패키지(`AeroKitConfig.cmake`, `AeroKit::*`) 및 [docs/INTEGRATION.md](docs/INTEGRATION.md) 추가
 
 </details>
+
+---
+
+## 문서 및 브랜치
+
+- **연동 가이드**: [docs/INTEGRATION.md](docs/INTEGRATION.md) (C++20 `find_package(AeroKit)`, Unreal Engine 5, Python, ESP-IDF)
+- **문서**: [doc/simulation.md](doc/simulation.md) · [web/sandbox/README.md](web/sandbox/README.md) · [firmware/xiao_esp32s3/README.md](firmware/xiao_esp32s3/README.md) · [firmware/grove_vision_ai_v2/README.md](firmware/grove_vision_ai_v2/README.md) · [runtime/README.md](runtime/README.md) · [README_PX4_SIM.md](README_PX4_SIM.md)
+- **브랜치**: 개발 기준 브랜치는 `develop`입니다. 기능 작업은 `develop`에서 `feature/*`를 만들어 진행하고 PR로 통합합니다.
