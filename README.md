@@ -14,7 +14,7 @@
 <br/>
 
 <a href="https://lampseeker-github-io.pages.dev/demos/guidance/">
-  <img src="docs/media/live-sandbox.jpg" alt="Interactive 3D Drone Interception Sandbox — click to launch live demo" width="960" />
+  <img src="docs/media/live-sandbox.webp" alt="Interactive 3D Drone Interception Sandbox — click to launch live demo" width="960" />
 </a>
 
 <sub>클릭하면 브라우저에서 직접 조작할 수 있는 3D 요격 샌드박스(<code>Three.js + core.wasm</code>)가 열립니다.</sub>
